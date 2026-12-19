@@ -1,0 +1,34 @@
+# Operación Sombra Silenciosa
+
+Prototipo original de sigilo en 3D con vista cenital, hecho con **Godot 4.7**.
+Infíltrate en el Depósito Kestrel, roba la tarjeta de acceso, abre la puerta de seguridad
+y llega a la extracción sin que salte la alarma.
+
+## Ejecutar
+1. Instala Godot 4.7 (versión estándar, no .NET).
+2. Abre Godot → *Importar* → selecciona `project.godot` → pulsa **F5**.
+   O desde terminal: `godot --path .`
+
+Test automático: `godot --headless --path . --fixed-fps 60 -s res://tests/smoke_test.gd`
+
+## Controles
+| Tecla | Acción |
+|---|---|
+| WASD / flechas | Moverse |
+| Shift | Correr (hace ruido) |
+| C / Ctrl | Agacharse (más lento, más sigiloso; las cajas bajas te cubren) |
+| Q | Golpear una pared cercana para atraer a un guardia |
+| E / Espacio | Neutralizar a un guardia por la espalda |
+| Rueda del ratón | Zoom |
+| Esc / P | Pausa |
+| R | Reiniciar |
+| H | Mostrar/ocultar ayuda |
+
+## Consejos
+- Los conos del suelo muestran lo que ve cada enemigo: azul = tranquilo,
+  amarillo = sospecha, rojo = alerta.
+- Las zonas oscuras te hacen mucho más difícil de detectar.
+- Durante la alerta el radar no funciona y no puedes extraerte: escóndete hasta que
+  termine la evasión.
+
+Documentación técnica y estado del proyecto: [AGENTS.md](AGENTS.md).

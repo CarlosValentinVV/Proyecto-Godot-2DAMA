@@ -1,15 +1,130 @@
 # AGENTS.md — Nota de traspaso para la siguiente IA
 
-> Proyecto en construcción. Este archivo se completará al final de la sesión.
+Última actualización: 2026-12-19 (sesión 1: implementación completa del prototipo).
 
-## Proyecto
-"Operación Sombra Silenciosa": prototipo original de sigilo en 3D con cámara cenital,
-inspirado en la jugabilidad de los juegos clásicos de infiltración (conos de visión,
-estados de alerta, agacharse, cobertura). Sin personajes, nombres ni recursos de terceros.
+## 1. Descripción general y objetivos
+**"Operación Sombra Silenciosa"** es un prototipo **original** de sigilo en 3D con cámara
+cenital (top-down), inspirado en la *jugabilidad* de los clásicos de infiltración:
+conos de visión, detección gradual, fases de alerta/evasión, agacharse tras coberturas,
+ruido y distracciones. No usa nombres, personajes, música ni recursos de terceros.
 
-## Tecnología
-Godot 4.7 (GDScript, renderizador GL Compatibility, física Jolt). La carpeta ya era un
-proyecto Godot cuando empezó el trabajo.
+- Protagonista: agente "Grulla" (cápsula azul petróleo con pañuelo naranja).
+- Nivel único: **Depósito Kestrel**, una base nocturna ficticia.
+- Misión: (1) robar la tarjeta de acceso de la oficina NO → (2) abrir la puerta de
+  seguridad del pasillo E → (3) llegar a la zona de extracción sin alerta activa.
+- Al terminar se muestra tiempo, nº de alertas, guardias neutralizados y un rango
+  (FANTASMA > SOMBRA > LINCE > SOLDADO > NOVATO).
 
-## Reglas
-- No hacer `git push` ni añadir remotos. Todo queda en el repositorio local.
+## 2. Tecnología y motivo
+- **Godot 4.7 + GDScript**, renderizador **GL Compatibility**, física **Jolt**.
+- Motivo: la carpeta ya contenía un proyecto Godot 4.7 recién creado por el usuario
+  (por eso se descartó el plan inicial con Three.js). Godot es gratuito, ligero, trae
+  física, raycasts, `AStarGrid2D`, UI y audio integrados, y exporta a escritorio y web.
+  GL Compatibility maximiza la compatibilidad con GPUs modestas y con la exportación web.
+- **Todo se construye por código** (sin escenas complejas ni assets): solo existe
+  `scenes/main.tscn` con un nodo raíz. Motivos: los `.tscn` escritos a mano son frágiles,
+  los diffs de GDScript son legibles en Git y otra IA puede entender el juego leyendo
+  scripts. Los sonidos se sintetizan en `sfx.gd`.
+
+## 3. Estructura de carpetas
+```
+project.godot                 Configuración (escena principal, 1280x720, Jolt, GL Compat.)
+scenes/main.tscn              Único nodo raíz -> scripts/main.gd
+scripts/
+  main.gd                     "game": crea todo, objetivos, victoria/derrota, rango, trazadoras
+  level/level_data.gd         MAPA ASCII, rutas de guardias, cámaras y focos  <- editar aquí el nivel
+  level/level_builder.gd      Genera geometría + utilidades de rejilla + A* + puerta
+  player/player.gd            Movimiento, agacharse, correr (ruido), golpe en pared, vida
+  enemies/guard.gd            IA del guardia (máquina de estados + detección)
+  enemies/vision_cone.gd      Cono de visión en el suelo recortado por muros (lo usa el radar)
+  enemies/security_camera.gd  Cámara de barrido que da la alarma
+  systems/alert_manager.gd    Fases globales NORMAL/ALERTA/EVASIÓN + propagación de ruido
+  systems/input_setup.gd      Mapa de controles registrado por código
+  systems/sfx.gd              Sonidos sintetizados (AudioStreamWAV generados)
+  camera/top_down_camera.gd   Cámara cenital con seguimiento suave y zoom
+  ui/hud.gd                   HUD completo, pausa, pantalla final
+  ui/radar.gd                 Radar/minimapa (se bloquea durante alerta y evasión)
+tests/smoke_test.gd           Test headless (carga, neutralización, detección)
+```
+
+## 4. Estado actual
+**Terminado**
+- Nivel 30x22 celdas (2 m/celda): muros, cajas bajas (cobertura), cajas altas, sombras,
+  puerta con cerradura, zona de extracción, focos de luz, ambiente nocturno con sombras.
+- Jugador: andar 4 m/s, correr 7 m/s (ruido radio 7 m), agachado 1.9 m/s; Q golpea pared
+  (ruido radio 10 m); E neutraliza por la espalda (KO 25 s); regeneración lenta sin alerta.
+- 6 guardias con patrulla A*, cono 100°/13 m (18 m en alerta), medidor de detección,
+  estados PATRULLA/SOSPECHA(?)/ALERTA(!)/BÚSQUEDA/KO, disparos, descubren cuerpos.
+- 2 cámaras de seguridad con barrido.
+- Fases globales con temporizadores, HUD, radar, mensajes, pausa, reinicio, estadísticas.
+
+**Sin verificar en ejecución (IMPORTANTE)**
+- En la sesión 1 **no se pudo ejecutar Godot**: el archivo
+  `C:\Users\Carlos\Desktop\Godot_v4.7.2-stable_win64.exe` pesaba 1 byte (marcador de
+  posición) y Windows denegaba su ejecución. El código se revisó a mano con cuidado
+  (sintaxis de Godot 4, tipado), pero **lo primero que debe hacer la siguiente sesión es
+  ejecutar el proyecto y el test de humo** y corregir cualquier error que aparezca.
+- El mapa sí se validó con un script Python (dimensiones, accesibilidad de la tarjeta,
+  la extracción solo es accesible con la puerta abierta, waypoints en suelo libre).
+
+**Pendiente / ideas**
+- Ajuste fino de dificultad (velocidades de detección, alcance, puntería) tras probar.
+- Animaciones (ahora son primitivas), sonido ambiental, música original.
+- Pegarse a la pared (cobertura en muro) con cámara que se asoma.
+- Arrastrar/esconder cuerpos, objetos (cajas para esconderse, señuelos).
+- Exportación (plantillas de exportación de Godot para Windows / Web).
+
+## 5. Decisiones de diseño
+- **Rejilla ASCII como fuente única del nivel**: fácil de editar y de razonar; el
+  pathfinding (AStarGrid2D) sale de la misma rejilla. Los muros contiguos de una fila se
+  fusionan en una sola caja para reducir nodos.
+- **Capas de física**: 1 = mundo alto (muros, cajas altas, puerta), 2 = cobertura baja,
+  3 (valor 4) = jugador, 4 (valor 8) = guardias. La visión usa máscara 1|2.
+- **Cobertura por altura real**: el rayo de visión va del ojo del guardia (1.55 m) al
+  pecho del jugador (1.3 m de pie, 0.55 m agachado). Las cajas bajas miden 1 m, así que
+  agachado detrás de ellas no te ven… salvo que el guardia esté muy cerca (el rayo pasa
+  por encima). Es emergente y creíble.
+- **Detección gradual** (0..1) en lugar de instantánea: da margen para reaccionar.
+  Velocidad = base × distancia × postura × movimiento × sombra (ver `guard.gd`,
+  `player.get_visibility_factor()`). A 0.3 el guardia sospecha e investiga; a 1.0, alerta.
+- **Alerta global** (`alert_manager.gd`): todos los guardias persiguen la última posición
+  conocida; si nadie te ve durante 6 s -> evasión (18 s de búsqueda) -> normal.
+- **No se puede extraer con alerta activa** (sí en evasión): obliga a esconderse.
+- **Radar bloqueado en alerta/evasión**: castiga ser descubierto sin hacer injugable.
+- **Cámara con orientación fija** (norte arriba) y leve inclinación: WASD siempre coincide
+  con la pantalla.
+- **Variables `game` sin tipo**: los scripts acceden a miembros propios de otros scripts
+  (`game.level.find_path`). Tipar como `Node` provocaría errores de compilación en GDScript.
+  Se evitan `class_name` para no depender de la caché global de clases del editor; las
+  dependencias usan `preload`.
+
+## 6. Cómo ejecutar, compilar y probar
+- **Editor**: abrir Godot 4.7, *Importar* `project.godot`, pulsar F5 (o ▶).
+- **Línea de comandos** (desde la raíz del proyecto):
+  ```
+  godot --path .                                   # jugar
+  godot --headless --path . --import               # reimportar/crear caché .godot
+  godot --headless --path . --fixed-fps 60 -s res://tests/smoke_test.gd   # test de humo
+  ```
+  El test imprime `OK`/`FAIL` por comprobación y sale con código 0/1.
+- **Validar el mapa** tras editarlo: comprobar que todas las filas de `MAP` tienen la
+  misma longitud, que `P`, `K`, `D` y al menos una `X` existen y que los waypoints caen en
+  celdas `.`/`s`.
+- Controles: WASD/flechas, Shift correr, C/Ctrl agacharse, Q golpear pared,
+  E/Espacio neutralizar, rueda zoom, Esc/P pausa, R reiniciar, H ayuda.
+
+## 7. Problemas conocidos y próximos pasos
+1. **Ejecutar por primera vez** y corregir errores de script (ver sección 4).
+2. Verificar que el test de humo pasa; ajustar el frame de comprobación si la detección
+   tarda más de lo previsto.
+3. Revisar legibilidad de los `Label3D` (?, !) y del texto "EXTRACCIÓN" con la cámara real.
+4. Los guardias pueden quedarse brevemente atascados en esquinas: hay un recálculo de
+   camino tras 1 s atascados (`_check_stuck`).
+5. Los conos se recalculan cada frame con ~19 rayos por enemigo; si se añaden muchos
+   enemigos, actualizar cada 2-3 frames.
+
+## 8. Flujo de trabajo con Git
+- Rama `main` estable; cada funcionalidad en `feature/<nombre>` fusionada con
+  `git merge --no-ff` (historial con commits de merge explicativos).
+- Mensajes en español con prefijo tipo *Conventional Commits* (`feat`, `fix`, `docs`, `chore`).
+- **Prohibido** `git push` o añadir remotos: el trabajo es solo local.
