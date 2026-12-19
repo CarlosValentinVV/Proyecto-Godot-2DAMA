@@ -11,7 +11,7 @@ const Kit = preload("res://scripts/models/model_kit.gd")
 var _camera: Camera3D
 var _yaw := 0.4
 var _distance := 7.5
-var _models: Array = []  # [modelo, velocidad, agachado, apuntando]
+var _models: Array = []  # [modelo, velocidad, agachado, apuntando, tumbado]
 
 
 func _ready() -> void:
@@ -41,6 +41,7 @@ func _ready() -> void:
 	_add_character(HumanoidModel.Style.AGENT, Vector3(-0.8, 0, 0), 1.9, true, false, "Agente — agachado")
 	_add_character(HumanoidModel.Style.GUARD, Vector3(0.8, 0, 0), 2.6, false, false, "Guardia — patrulla")
 	_add_character(HumanoidModel.Style.GUARD, Vector3(2.4, 0, 0), 0.0, false, true, "Guardia — apuntando")
+	_add_character(HumanoidModel.Style.AGENT, Vector3(-4.0, 0, 0), 0.9, false, false, "Agente — arrastrándose", true)
 
 	# Armas ampliadas x3 sobre peanas.
 	var weapons := [
@@ -63,11 +64,13 @@ func _ready() -> void:
 	_camera.make_current()
 
 
-func _add_character(style: int, pos: Vector3, speed: float, crouch: bool, aim: bool, label: String) -> void:
+func _add_character(style: int, pos: Vector3, speed: float, crouch: bool, aim: bool, label: String, prone := false) -> void:
 	var m = HumanoidModel.new(style)
-	m.position = pos
-	add_child(m)
-	_models.append([m, speed, crouch, aim])
+	var holder := Node3D.new()  # el modelo mueve su propia posición al tumbarse
+	holder.position = pos
+	add_child(holder)
+	holder.add_child(m)
+	_models.append([m, speed, crouch, aim, prone])
 	_add_label(label, pos + Vector3(0, 0.02, 0.7))
 
 
@@ -84,7 +87,7 @@ func _add_label(text: String, pos: Vector3) -> void:
 
 func _process(delta: float) -> void:
 	for entry in _models:
-		entry[0].update_pose(delta, entry[1], entry[2], entry[3])
+		entry[0].update_pose(delta, entry[1], entry[2], entry[3], entry[4])
 	if Input.is_key_pressed(KEY_LEFT):
 		_yaw -= delta * 1.5
 	if Input.is_key_pressed(KEY_RIGHT):

@@ -160,6 +160,23 @@ func _set_stance(new_stance: int) -> void:
 	stance = new_stance
 	is_crouching = stance == Stance.CROUCH
 	is_prone = stance == Stance.PRONE
+	_update_collision_shape()
+
+
+## De pie/agachado: cápsula vertical. Tumbado: cápsula horizontal a lo largo del
+## cuerpo (eje Z local, que gira con el personaje) para no atravesar paredes.
+func _update_collision_shape() -> void:
+	var shape := _collision.shape as CapsuleShape3D
+	if is_prone:
+		shape.radius = 0.3
+		shape.height = 1.6
+		_collision.rotation_degrees = Vector3(90, 0, 0)
+		_collision.position = Vector3(0, 0.3, 0)
+	else:
+		shape.radius = 0.35
+		shape.height = 1.7
+		_collision.rotation_degrees = Vector3.ZERO
+		_collision.position = Vector3(0, 0.85, 0)
 
 
 func _current_speed() -> float:

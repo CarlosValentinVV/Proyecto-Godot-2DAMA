@@ -56,6 +56,7 @@ var _phase := 0.0
 var _amp := 0.0
 var _crouch := 0.0
 var _aim := 0.0
+var _prone := 0.0
 var _time := 0.0
 var _down := false
 
@@ -190,17 +191,24 @@ func _dress_guard() -> void:
 
 # --- Animación -------------------------------------------------------------
 
-## Actualiza la pose. speed en m/s; aiming solo afecta al guardia (fusil al hombro).
-func update_pose(delta: float, speed: float, crouching: bool, aiming := false) -> void:
+## Actualiza la pose. speed en m/s; aiming solo afecta al guardia (fusil al hombro);
+## prone tumba al personaje boca abajo y anima el arrastre (solo lo usa el agente).
+func update_pose(delta: float, speed: float, crouching: bool, aiming := false, prone := false) -> void:
 	_time += delta
 	if _down:
 		return
-	var stride := 1.0 if crouching else 1.6  # metros por ciclo de paso
+	# Metros por ciclo de paso (dos pasos). Al correr la zancada se alarga.
+	var stride := 2.0 + clampf((speed - 4.0) / 3.0, 0.0, 1.0)
+	if prone:
+		stride = 1.2
+	elif crouching:
+		stride = 1.1
 	_phase = fmod(_phase + speed * delta * TAU / stride, TAU)
 	var target_amp := clampf(speed / 4.0, 0.0, 1.3)
 	_amp = lerpf(_amp, target_amp, 1.0 - exp(-10.0 * delta))
 	_crouch = lerpf(_crouch, 1.0 if crouching else 0.0, 1.0 - exp(-12.0 * delta))
 	_aim = lerpf(_aim, 1.0 if aiming else 0.0, 1.0 - exp(-10.0 * delta))
+	_prone = lerpf(_prone, 1.0 if prone else 0.0, 1.0 - exp(-9.0 * delta))
 
 	var swing := sin(_phase) * 0.55 * _amp * (1.0 - 0.45 * _crouch)
 	# Piernas: balanceo opuesto, rodilla flexionada al avanzar la pierna.
@@ -233,6 +241,42 @@ func update_pose(delta: float, speed: float, crouching: bool, aiming := false) -
 		if scarf_tails:
 			var flutter := sin(_time * 11.0) * 0.12 * minf(_amp, 1.0)
 			scarf_tails.rotation = Vector3(-(0.15 + 0.6 * minf(_amp, 1.3)) + flutter, 0, flutter * 0.5)
+
+	_apply_prone_pose()
+
+
+## Mezcla la pose actual con la de arrastrarse boca abajo según `_prone` (0..1).
+## Todo el modelo gira -90° sobre X (la cara mira al suelo, la cabeza hacia delante)
+## y se desplaza para que la cadera quede sobre el origen (donde está la colisión).
+func _apply_prone_pose() -> void:
+	var t := _prone
+	if t < 0.001:
+		rotation.x = 0.0
+		position = Vector3.ZERO
+		return
+	var tilt := PI * 0.5 * t
+	rotation.x = -tilt
+	position = Vector3(0, 0.13 * t, HIP_HEIGHT * sin(tilt))
+	# Arrastre: los brazos se adelantan por encima de la cabeza alternativamente y
+	# las piernas empujan doblando la rodilla (que, tumbado, sube hacia el cielo).
+	var crawl := sin(_phase) * clampf(_amp * 4.0, 0.0, 1.0)
+	for i in 2:
+		var side := -1.0 if i == 0 else 1.0
+		var c := crawl if i == 0 else -crawl
+		var shoulder_target := Vector3(PI - 0.6 + 0.45 * c, 0, 0.35 * side)
+		var elbow_target := Vector3(0.9 - 0.5 * c, 0, 0)
+		var hip_target := Vector3(0.12 * c, 0, 0.12 * side)
+		var knee_target := Vector3(-0.25 - 0.6 * maxf(0.0, -c), 0, 0)
+		var ankle_target := Vector3(0.9, 0, 0)
+		shoulders[i].rotation = shoulders[i].rotation.lerp(shoulder_target, t)
+		elbows[i].rotation = elbows[i].rotation.lerp(elbow_target, t)
+		hip_joints[i].rotation = hip_joints[i].rotation.lerp(hip_target, t)
+		knees[i].rotation = knees[i].rotation.lerp(knee_target, t)
+		ankles[i].rotation = ankles[i].rotation.lerp(ankle_target, t)
+	hips.position.y = lerpf(hips.position.y, HIP_HEIGHT, t)
+	hips.rotation = hips.rotation.lerp(Vector3(0, 0, crawl * 0.08), t)
+	spine.rotation = spine.rotation.lerp(Vector3(0, crawl * 0.12, 0), t)
+	head.rotation = head.rotation.lerp(Vector3(1.0, 0, 0), t)  # levanta la vista al frente
 
 
 func _apply_rifle_pose(t: float) -> void:
