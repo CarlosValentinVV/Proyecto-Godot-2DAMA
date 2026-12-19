@@ -38,7 +38,7 @@ var guard_name := "Guardia"
 var state: int = State.PATROL
 var sees_player := false
 var detection := 0.0
-var cone: MeshInstance3D
+var cone  # vision_cone.gd (sin tipo nativo para poder llamar a update_cone)
 
 var _route: Array[Vector3] = []
 var _route_index := 0
@@ -134,7 +134,7 @@ func _build_visual() -> void:
 	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_label.no_depth_test = true
 	_label.font_size = 128
-	_label.pixel_size = 0.012
+	_label.pixel_size = 0.009
 	_label.outline_size = 24
 	_label.position.y = 2.5
 	add_child(_label)

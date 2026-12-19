@@ -15,7 +15,7 @@ const DETECTION_RATE := 1.2
 var game  # main.gd
 var sees_player := false
 var detection := 0.0
-var cone: MeshInstance3D
+var cone  # vision_cone.gd
 
 var _base_yaw := 0.0
 var _sweep := 0.0

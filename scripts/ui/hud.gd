@@ -15,7 +15,7 @@ R — reiniciar · H — ocultar ayuda"""
 
 var game
 
-var _radar: Control
+var _radar  # radar.gd
 var _banner: Label
 var _objective: Label
 var _health_bar: ProgressBar
