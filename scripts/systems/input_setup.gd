@@ -16,6 +16,7 @@ const ACTIONS := {
 	"restart": [KEY_R],
 	"pause": [KEY_ESCAPE, KEY_P],
 	"help": [KEY_H],
+	"first_person": [KEY_V],
 }
 
 
