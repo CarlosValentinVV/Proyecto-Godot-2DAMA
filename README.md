@@ -11,6 +11,9 @@ y llega a la extracción sin que salte la alarma.
 
 Test automático: `godot --headless --path . --fixed-fps 60 -s res://tests/smoke_test.gd`
 
+Galería de modelos (personajes y armas): `godot --path . res://scenes/model_gallery.tscn`
+(o abre `scenes/model_gallery.tscn` en el editor y pulsa F6).
+
 ## Controles
 | Tecla | Acción |
 |---|---|
