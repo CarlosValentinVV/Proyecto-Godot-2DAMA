@@ -19,12 +19,12 @@ static func build_rifle() -> Node3D:
 	var metal := Kit.mat(METAL, 0.45, 0.6)
 	var metal_l := Kit.mat(METAL_LIGHT, 0.4, 0.7)
 	var poly := Kit.mat(POLYMER, 0.8)
-	var tan := Kit.mat(POLYMER_TAN, 0.8)
+	var tan_poly := Kit.mat(POLYMER_TAN, 0.8)
 
 	# Cajón de mecanismos (receiver) justo por delante de la empuñadura.
 	Kit.box(root, Vector3(0.06, 0.085, 0.34), metal, Vector3(0, 0.06, -0.1))
 	# Guardamanos con ranuras.
-	Kit.box(root, Vector3(0.062, 0.07, 0.22), tan, Vector3(0, 0.055, -0.37))
+	Kit.box(root, Vector3(0.062, 0.07, 0.22), tan_poly, Vector3(0, 0.055, -0.37))
 	for i in 3:
 		Kit.box(root, Vector3(0.066, 0.012, 0.03), poly, Vector3(0, 0.055, -0.3 - i * 0.06))
 	# Cañón y bocacha.
