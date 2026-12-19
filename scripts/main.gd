@@ -8,15 +8,21 @@ const TopDownCamera = preload("res://scripts/camera/top_down_camera.gd")
 const Player = preload("res://scripts/player/player.gd")
 const AlertManager = preload("res://scripts/systems/alert_manager.gd")
 const Sfx = preload("res://scripts/systems/sfx.gd")
+const Guard = preload("res://scripts/enemies/guard.gd")
+const SecurityCamera = preload("res://scripts/enemies/security_camera.gd")
+const LevelData = preload("res://scripts/level/level_data.gd")
 
-var level: Node3D
-var camera: Camera3D
-var player: CharacterBody3D
-var alert: Node
-var sfx: Node
-var hud: CanvasLayer
+## Las variables no llevan tipo nativo a propósito: los demás scripts acceden a
+## métodos propios (game.level.find_path, game.player.is_crouching...).
+var level
+var camera
+var player
+var alert
+var sfx
+var hud
 var guards: Array = []
 var cameras: Array = []
+var kos := 0
 
 
 func _ready() -> void:
@@ -43,6 +49,18 @@ func _ready() -> void:
 	add_child(player)
 	player.global_position = level.player_spawn
 
+	for data in LevelData.GUARDS:
+		var g = Guard.new()
+		g.name = "Guard_%s" % String(data["name"]).replace(" ", "")
+		add_child(g)
+		g.setup(self, data)
+		guards.append(g)
+	for data in LevelData.CAMERAS:
+		var c = SecurityCamera.new()
+		add_child(c)
+		c.setup(self, data)
+		cameras.append(c)
+
 	camera = TopDownCamera.new()
 	camera.name = "Camera"
 	add_child(camera)
@@ -58,8 +76,36 @@ func show_message(text: String, duration := 2.5) -> void:
 		print(text)
 
 
+
+
 func try_takedown() -> void:
-	pass  # Se implementa cuando existan guardias.
+	for g in guards:
+		if g.can_be_taken_down_by(player):
+			g.knock_out()
+			kos += 1
+			sfx.play("takedown")
+			show_message("Guardia neutralizado. Se despertará en %d s." % int(g.KO_TIME), 2.0)
+			return
+	show_message("Acércate a un guardia por la espalda para neutralizarlo", 1.5)
+
+
+## Trazo breve de un disparo (caja fina emisiva que desaparece enseguida).
+func spawn_tracer(from: Vector3, to: Vector3) -> void:
+	var length := from.distance_to(to)
+	if length < 0.1:
+		return
+	var mi := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(0.05, 0.05, length)
+	mi.mesh = box
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(1.0, 0.9, 0.4)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	mi.look_at_from_position((from + to) * 0.5, to, Vector3.UP)
+	get_tree().create_timer(0.07).timeout.connect(mi.queue_free)
 
 
 ## Ambiente nocturno: luz de luna fría con sombras + luz ambiental azulada.

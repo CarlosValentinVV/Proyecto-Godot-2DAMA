@@ -14,7 +14,7 @@ enum Phase { NORMAL, ALERT, EVASION }
 const ALERT_LOSE_TIME := 6.0
 const EVASION_TIME := 18.0
 
-var game: Node  # main.gd
+var game  # main.gd
 var phase: int = Phase.NORMAL
 var last_known := Vector3.ZERO
 var lost_timer := 0.0

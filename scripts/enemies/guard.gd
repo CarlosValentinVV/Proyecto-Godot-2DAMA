@@ -1,0 +1,507 @@
+extends CharacterBody3D
+## Guardia enemigo con máquina de estados:
+##   PATROL      recorre su ruta y mira alrededor en cada punto.
+##   SUSPICIOUS  "?" — oyó un ruido o vio algo: se acerca a investigar.
+##   ALERT       "!" — persigue al jugador y dispara si lo ve.
+##   SEARCH      registra la zona del último avistamiento (fase de evasión).
+##   KO          inconsciente durante KO_TIME segundos.
+##
+## Detección: un medidor 0..1 sube mientras el jugador está dentro del cono de
+## visión y con línea de visión libre. La velocidad depende de la distancia,
+## la postura del jugador y si está en sombra. Al llegar a 1 se da la alarma.
+
+const VisionCone = preload("res://scripts/enemies/vision_cone.gd")
+
+enum State { PATROL, SUSPICIOUS, ALERT, SEARCH, KO }
+
+const WALK_SPEED := 2.6
+const RUN_SPEED := 5.0
+const TURN_SHARPNESS := 7.0
+const VIEW_DIST := 13.0
+const VIEW_DIST_ALERT := 18.0
+const FOV_DEG := 100.0
+const EYE_HEIGHT := 1.55
+const PROXIMITY_SENSE := 1.6  # a esta distancia te "nota" aunque estés a su espalda (si vas de pie)
+const SHOOT_RANGE := 15.0
+const SHOT_INTERVAL := 0.75
+const SHOT_DAMAGE := 9.0
+const KO_TIME := 25.0
+const BASE_DETECTION_RATE := 1.5
+
+const COLOR_PATROL := Color(0.3, 0.8, 1.0, 0.2)
+const COLOR_SUSPICIOUS := Color(1.0, 0.85, 0.2, 0.3)
+const COLOR_ALERT := Color(1.0, 0.15, 0.1, 0.32)
+const COLOR_SEARCH := Color(1.0, 0.55, 0.1, 0.26)
+
+var game  # main.gd (sin tipo: se accede a propiedades propias como game.level)
+var guard_name := "Guardia"
+var state: int = State.PATROL
+var sees_player := false
+var detection := 0.0
+var cone: MeshInstance3D
+
+var _route: Array[Vector3] = []
+var _route_index := 0
+var _wait_time := 1.5
+var _path := PackedVector3Array()
+var _path_index := 0
+var _wait_timer := 0.0
+var _look_timer := 0.0
+var _react_timer := 0.0
+var _repath_timer := 0.0
+var _shot_timer := 0.0
+var _ko_timer := 0.0
+var _scan_time := 0.0
+var _scan_base := 0.0
+var _stuck_timer := 0.0
+var _body_check_timer := 0.0
+var _poi := Vector3.ZERO
+var _reported_bodies: Array = []
+
+var _visual: Node3D
+var _label: Label3D
+var _collision: CollisionShape3D
+
+
+func setup(p_game: Node, data: Dictionary) -> void:
+	game = p_game
+	guard_name = data.get("name", "Guardia")
+	_wait_time = data.get("wait", 1.5)
+	for c in data["route"]:
+		_route.append(game.level.cell_to_world(c))
+	global_position = _route[0]
+	if _route.size() > 1:
+		var d := _route[1] - _route[0]
+		rotation.y = atan2(-d.x, -d.z)
+	_wait_timer = _wait_time
+	_scan_base = rotation.y
+
+
+func _ready() -> void:
+	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
+	collision_layer = 8  # capa 4: guardias
+	collision_mask = 1 | 2 | 4  # mundo, cobertura, jugador
+	_build_visual()
+	cone = VisionCone.new()
+	add_child(cone)
+
+
+func _build_visual() -> void:
+	_collision = CollisionShape3D.new()
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.35
+	shape.height = 1.7
+	_collision.shape = shape
+	_collision.position.y = 0.85
+	add_child(_collision)
+
+	_visual = Node3D.new()
+	add_child(_visual)
+	var uniform := StandardMaterial3D.new()
+	uniform.albedo_color = Color(0.42, 0.45, 0.32)
+	var body := MeshInstance3D.new()
+	var cap := CapsuleMesh.new()
+	cap.radius = 0.35
+	cap.height = 1.55
+	body.mesh = cap
+	body.material_override = uniform
+	body.position.y = 0.78
+	_visual.add_child(body)
+
+	var helmet := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.24
+	sphere.height = 0.36
+	helmet.mesh = sphere
+	var helmet_mat := StandardMaterial3D.new()
+	helmet_mat.albedo_color = Color(0.25, 0.28, 0.2)
+	helmet.material_override = helmet_mat
+	helmet.position.y = 1.66
+	_visual.add_child(helmet)
+
+	# Arma apuntando hacia delante (-Z): deja claro hacia dónde mira.
+	var rifle := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(0.1, 0.12, 0.75)
+	rifle.mesh = box
+	var rifle_mat := StandardMaterial3D.new()
+	rifle_mat.albedo_color = Color(0.08, 0.08, 0.08)
+	rifle.material_override = rifle_mat
+	rifle.position = Vector3(0.22, 1.1, -0.42)
+	_visual.add_child(rifle)
+
+	_label = Label3D.new()
+	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_label.no_depth_test = true
+	_label.font_size = 128
+	_label.pixel_size = 0.012
+	_label.outline_size = 24
+	_label.position.y = 2.5
+	add_child(_label)
+
+
+func forward() -> Vector3:
+	return Vector3(-sin(rotation.y), 0.0, -cos(rotation.y))
+
+
+# --- Bucle principal -------------------------------------------------------
+
+func _physics_process(delta: float) -> void:
+	if game == null:
+		return
+	if state == State.KO:
+		_process_ko(delta)
+		return
+
+	_update_vision(delta)
+	_check_for_bodies(delta)
+
+	match state:
+		State.PATROL:
+			_process_patrol(delta)
+		State.SUSPICIOUS:
+			_process_suspicious(delta)
+		State.ALERT:
+			_process_alert(delta)
+		State.SEARCH:
+			_process_search(delta)
+
+	move_and_slide()
+	global_position.y = 0.0
+	_check_stuck(delta)
+	_update_visuals()
+
+
+# --- Percepción ------------------------------------------------------------
+
+func _view_distance() -> float:
+	return VIEW_DIST_ALERT if state == State.ALERT or state == State.SEARCH else VIEW_DIST
+
+
+func _has_line_of_sight(from: Vector3, to: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 2)
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
+func _update_vision(delta: float) -> void:
+	sees_player = false
+	var p = game.player
+	if p == null or p.is_dead:
+		detection = maxf(0.0, detection - delta)
+		return
+	var eye := global_position + Vector3(0, EYE_HEIGHT, 0)
+	var target: Vector3 = p.get_target_point()
+	var flat := Vector3(target.x - eye.x, 0.0, target.z - eye.z)
+	var dist := flat.length()
+	var view := _view_distance()
+	var in_view := false
+	if dist < view and dist > 0.01:
+		var angle := rad_to_deg(forward().angle_to(flat / dist))
+		if angle <= FOV_DEG * 0.5:
+			in_view = true
+		elif dist < PROXIMITY_SENSE and not p.is_crouching:
+			in_view = true
+	if in_view and _has_line_of_sight(eye, target):
+		sees_player = true
+
+	if not sees_player:
+		detection = maxf(0.0, detection - 0.25 * delta)
+		return
+
+	var dist_factor := lerpf(1.0, 0.3, clampf(dist / view, 0.0, 1.0))
+	var rate: float = BASE_DETECTION_RATE * dist_factor * p.get_visibility_factor()
+	if dist < 3.0:
+		rate *= 3.0
+	if state == State.SEARCH or state == State.SUSPICIOUS:
+		rate *= 1.6  # ya están en guardia
+	detection = minf(1.0, detection + rate * delta)
+
+	if state == State.ALERT:
+		game.alert.report_sighting(p.global_position)
+	elif detection >= 1.0 or (state == State.SEARCH and detection >= 0.5):
+		game.alert.raise_alert(p.global_position)
+	elif detection >= 0.3:
+		if state == State.PATROL:
+			investigate(p.global_position)
+		elif state == State.SUSPICIOUS:
+			_poi = p.global_position
+
+
+## Si ve a un compañero inconsciente, va a comprobarlo y la base entra en registro.
+func _check_for_bodies(delta: float) -> void:
+	if state == State.ALERT:
+		return
+	_body_check_timer -= delta
+	if _body_check_timer > 0.0:
+		return
+	_body_check_timer = 0.4
+	var eye := global_position + Vector3(0, EYE_HEIGHT, 0)
+	for g in game.guards:
+		if g == self or g.state != State.KO or _reported_bodies.has(g):
+			continue
+		var to: Vector3 = g.global_position - global_position
+		to.y = 0.0
+		if to.length() > VIEW_DIST * 0.8:
+			continue
+		if rad_to_deg(forward().angle_to(to.normalized())) > FOV_DEG * 0.5:
+			continue
+		if _has_line_of_sight(eye, g.global_position + Vector3(0, 0.3, 0)):
+			_reported_bodies.append(g)
+			game.show_message("¡Un guardia ha encontrado a un compañero inconsciente!", 3.0)
+			game.alert.start_search(g.global_position)
+			return
+
+
+func hear_noise(pos: Vector3) -> void:
+	match state:
+		State.KO:
+			return
+		State.ALERT:
+			game.alert.last_known = pos
+		State.SEARCH:
+			_go_to(pos)
+			_look_timer = 2.5
+		_:
+			investigate(pos)
+
+
+# --- Estados ---------------------------------------------------------------
+
+func investigate(pos: Vector3) -> void:
+	if state == State.ALERT or state == State.KO:
+		return
+	var was_suspicious := state == State.SUSPICIOUS
+	state = State.SUSPICIOUS
+	_poi = pos
+	_look_timer = 4.0
+	_go_to(pos)
+	if not was_suspicious:
+		_react_timer = 0.7
+		game.sfx.play("suspicious")
+
+
+func on_alert() -> void:
+	if state == State.KO:
+		return
+	state = State.ALERT
+	_repath_timer = 0.0
+	_shot_timer = 0.9  # pequeño margen antes del primer disparo
+	detection = 1.0
+
+
+func on_evasion() -> void:
+	if state == State.KO:
+		return
+	state = State.SEARCH
+	_pick_search_point()
+
+
+func on_alert_end() -> void:
+	if state == State.KO:
+		return
+	state = State.PATROL
+	detection = 0.0
+	_go_to(_route[_route_index])
+
+
+func knock_out() -> void:
+	state = State.KO
+	_ko_timer = KO_TIME
+	sees_player = false
+	detection = 0.0
+	velocity = Vector3.ZERO
+	collision_layer = 0
+	collision_mask = 0
+	_visual.rotation_degrees.x = 90.0
+	_visual.position.y = 0.35
+	cone.clear_cone()
+	_label.text = "Zz"
+	_label.modulate = Color(0.7, 0.8, 1.0)
+
+
+func can_be_taken_down_by(p: Node3D) -> bool:
+	if state == State.KO or state == State.ALERT:
+		return false
+	var to := p.global_position - global_position
+	to.y = 0.0
+	if to.length() > 1.8:
+		return false
+	# Hay que estar detrás o a un lado (fuera de la mirada directa).
+	return forward().dot(to.normalized()) < 0.3
+
+
+func _process_ko(delta: float) -> void:
+	_ko_timer -= delta
+	if _ko_timer > 0.0:
+		return
+	state = State.PATROL
+	collision_layer = 8
+	collision_mask = 1 | 2 | 4
+	_visual.rotation_degrees.x = 0.0
+	_visual.position.y = 0.0
+	_reported_bodies.clear()
+	investigate(global_position)  # se despierta desconfiado
+
+
+func _process_patrol(delta: float) -> void:
+	if _follow_path(WALK_SPEED, delta):
+		if _wait_timer == _wait_time:
+			_scan_base = rotation.y
+			_scan_time = 0.0
+		_wait_timer -= delta
+		_look_around(delta, 0.8)
+		if _wait_timer <= 0.0:
+			_wait_timer = _wait_time
+			_route_index = (_route_index + 1) % _route.size()
+			_go_to(_route[_route_index])
+
+
+func _process_suspicious(delta: float) -> void:
+	if _react_timer > 0.0:
+		_react_timer -= delta
+		velocity = Vector3.ZERO
+		_face(_poi - global_position, delta)
+		return
+	_repath_timer -= delta
+	if sees_player and _repath_timer <= 0.0:
+		_repath_timer = 0.5
+		_go_to(_poi)
+	if _follow_path(WALK_SPEED * 1.15, delta):
+		if _look_timer == 4.0:
+			_scan_base = rotation.y
+			_scan_time = 0.0
+		_look_timer -= delta
+		_look_around(delta, 1.2)
+		if _look_timer <= 0.0:
+			state = State.PATROL
+			_wait_timer = _wait_time
+			_go_to(_route[_route_index])
+
+
+func _process_alert(delta: float) -> void:
+	var p = game.player
+	_shot_timer -= delta
+	if sees_player:
+		var to: Vector3 = p.global_position - global_position
+		to.y = 0.0
+		var dist := to.length()
+		_face(to, delta, 2.0)
+		if dist > 6.0:
+			_repath_timer -= delta
+			if _repath_timer <= 0.0:
+				_repath_timer = 0.5
+				_go_to(p.global_position)
+			_follow_path(RUN_SPEED, delta, false)
+		else:
+			velocity = Vector3.ZERO
+		if dist <= SHOOT_RANGE and _shot_timer <= 0.0 and rad_to_deg(forward().angle_to(to.normalized())) < 20.0:
+			_shoot(p, dist)
+	else:
+		_repath_timer -= delta
+		if _repath_timer <= 0.0:
+			_repath_timer = 0.8
+			_go_to(game.alert.last_known)
+		if _follow_path(RUN_SPEED, delta):
+			_look_around(delta, 1.5)
+
+
+func _process_search(delta: float) -> void:
+	if _follow_path(WALK_SPEED * 1.25, delta):
+		_look_timer -= delta
+		_look_around(delta, 1.4)
+		if _look_timer <= 0.0:
+			_pick_search_point()
+
+
+func _pick_search_point() -> void:
+	_go_to(game.level.random_walkable_near(game.alert.last_known, 5))
+	_look_timer = 2.5
+	_scan_base = rotation.y
+	_scan_time = 0.0
+
+
+func _shoot(p, dist: float) -> void:
+	_shot_timer = SHOT_INTERVAL
+	var hit_chance := clampf(0.85 - dist * 0.035, 0.3, 0.85)
+	if p.is_crouching:
+		hit_chance *= 0.8
+	if p.is_running:
+		hit_chance *= 0.7
+	var hit := randf() < hit_chance
+	var muzzle := global_position + Vector3(0, 1.1, 0) + forward() * 0.8
+	var end: Vector3 = p.global_position + Vector3(0, 1.0, 0)
+	if not hit:
+		end += Vector3(randf_range(-1.5, 1.5), randf_range(-0.3, 0.5), randf_range(-1.5, 1.5))
+	game.spawn_tracer(muzzle, end)
+	game.sfx.play("shot")
+	if hit:
+		p.take_damage(SHOT_DAMAGE)
+
+
+# --- Movimiento ------------------------------------------------------------
+
+func _go_to(target: Vector3) -> void:
+	_path = game.level.find_path(global_position, target)
+	_path_index = 0
+
+
+## Avanza por el camino actual. Devuelve true cuando ha llegado al final.
+func _follow_path(speed: float, delta: float, turn := true) -> bool:
+	while _path_index < _path.size():
+		var to := _path[_path_index] - global_position
+		to.y = 0.0
+		if to.length() > 0.3:
+			velocity = to.normalized() * speed
+			if turn:
+				_face(to, delta)
+			return false
+		_path_index += 1
+	velocity = Vector3.ZERO
+	return true
+
+
+func _face(dir: Vector3, delta: float, mult := 1.0) -> void:
+	if dir.length_squared() < 0.0001:
+		return
+	var target_yaw := atan2(-dir.x, -dir.z)
+	rotation.y = lerp_angle(rotation.y, target_yaw, 1.0 - exp(-TURN_SHARPNESS * mult * delta))
+
+
+func _look_around(delta: float, amplitude: float) -> void:
+	_scan_time += delta
+	var target_yaw := _scan_base + sin(_scan_time * 1.6) * amplitude
+	rotation.y = lerp_angle(rotation.y, target_yaw, 1.0 - exp(-4.0 * delta))
+
+
+## Si se queda atascado contra algo mientras intenta moverse, recalcula el camino.
+func _check_stuck(delta: float) -> void:
+	if velocity.length() > 0.5 and get_real_velocity().length() < 0.15:
+		_stuck_timer += delta
+		if _stuck_timer > 1.0 and _path.size() > 0:
+			_stuck_timer = 0.0
+			_go_to(_path[_path.size() - 1])
+	else:
+		_stuck_timer = 0.0
+
+
+# --- Presentación ----------------------------------------------------------
+
+func _update_visuals() -> void:
+	var color := COLOR_PATROL
+	match state:
+		State.PATROL:
+			color = COLOR_PATROL.lerp(COLOR_SUSPICIOUS, detection)
+			_label.text = ""
+		State.SUSPICIOUS:
+			color = COLOR_SUSPICIOUS.lerp(COLOR_ALERT, detection)
+			_label.text = "?"
+			_label.modulate = Color(1.0, 0.9, 0.2)
+		State.ALERT:
+			color = COLOR_ALERT
+			_label.text = "!"
+			_label.modulate = Color(1.0, 0.2, 0.1)
+		State.SEARCH:
+			color = COLOR_SEARCH
+			_label.text = "?"
+			_label.modulate = Color(1.0, 0.6, 0.1)
+	cone.update_cone(global_position + Vector3(0, EYE_HEIGHT, 0), rotation.y, FOV_DEG, _view_distance(), color)
