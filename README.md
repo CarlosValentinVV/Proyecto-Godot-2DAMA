@@ -21,6 +21,8 @@ Galería de modelos (personajes y armas): `godot --path . res://scenes/model_gal
 | Shift | Correr (pasos más ruidosos) |
 | C / Ctrl | Agacharse (lento y silencioso; las cajas bajas te cubren) |
 | Z | Tumbarse / arrastrarse (muy lento, silencioso y casi invisible de lejos) |
+| V | Vista en primera persona (mira con ratón o WASD; no te desplazas) |
+| Empujar contra un muro | Apoyarse de espaldas: te mueves de lado y la cámara se pone en la esquina |
 | Q | Golpear una pared cercana para atraer a un guardia |
 | E / Espacio | Neutralizar a un guardia por la espalda |
 | Rueda del ratón | Zoom |

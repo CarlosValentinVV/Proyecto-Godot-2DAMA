@@ -1,6 +1,6 @@
 # AGENTS.md — Nota de traspaso para la siguiente IA
 
-Última actualización: 2026-12-19 (sesión 3: posturas agachado/tumbado y ruido de pasos).
+Última actualización: 2026-12-19 (sesión 4: vista en primera persona y apoyo en la pared con cámara de esquina).
 
 ## 1. Descripción general y objetivos
 **"Operación Sombra Silenciosa"** es un prototipo **original** de sigilo en 3D con cámara
@@ -43,7 +43,7 @@ scripts/
   systems/alert_manager.gd    Fases globales NORMAL/ALERTA/EVASIÓN + propagación de ruido
   systems/input_setup.gd      Mapa de controles registrado por código
   systems/sfx.gd              Sonidos sintetizados (AudioStreamWAV generados)
-  camera/top_down_camera.gd   Cámara cenital con seguimiento suave y zoom
+  camera/game_camera.gd       Cámara: cenital (seguimiento + zoom), primera persona y esquina de pared
   ui/hud.gd                   HUD completo, pausa, pantalla final
   ui/radar.gd                 Radar/minimapa (se bloquea durante alerta y evasión)
   models/model_kit.gd         Primitivas (caja, esfera, cápsula, cilindro, articulación) + caché de materiales
@@ -74,6 +74,19 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
   audibles o ruidosos.
 - Q golpea pared (ruido radio 10 m); E neutraliza por la espalda (KO 25 s); regeneración
   lenta sin alerta.
+- **Primera persona (sesión 4)**: V alterna. El agente no se desplaza (como en los
+  clásicos del género); se mira con el ratón capturado o con WASD/flechas y el cuerpo gira
+  con la mirada. Ojos a 1.62 / 1.15 / 0.32 m según postura; el modelo propio se oculta; el
+  HUD muestra punto de mira. El ratón se libera al pausar, al terminar y al reiniciar.
+- **Apoyarse en la pared (sesión 4)**: si el jugador sigue empujando contra un muro alto
+  (capa 1: muros, pilas altas, puerta cerrada) durante 0.25 s, el agente se pone de
+  espaldas a él (`player._check_wall_contact` / `_enter_wall_press`). Pegado al muro solo
+  se mueve de lado (2.2 m/s, 1.3 agachado; pasos de radio 1.5 m de pie) y se detiene en
+  el borde (`_wall_behind`). Alejarse, tumbarse, neutralizar o pasar a primera persona lo
+  sueltan. La cámara (`game_camera._wall_view`) busca con `level.find_wall_corner` una
+  esquina exterior a menos de 3.5 m (primero hacia el último lado al que te moviste) y se
+  coloca en ella, elevada y por delante del muro, mirando entre el agente y la zona de
+  detrás de la esquina. Sin esquina cerca, encuadra al agente de frente.
 - 6 guardias con patrulla A*, cono 100°/13 m (18 m en alerta), medidor de detección,
   estados PATRULLA/SOSPECHA(?)/ALERTA(!)/BÚSQUEDA/KO, disparos, descubren cuerpos.
 - 2 cámaras de seguridad con barrido.
@@ -92,7 +105,7 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
     puntos objetivo de `player.get_target_point()`; los modelos son solo visuales.
 
 **Sin verificar en ejecución (IMPORTANTE)**
-- En las sesiones 1, 2 y 3 **no se pudo ejecutar Godot**: el archivo
+- En las sesiones 1 a 4 **no se pudo ejecutar Godot**: el archivo
   `C:\Users\Carlos\Desktop\Godot_v4.7.2-stable_win64.exe` pesaba 1 byte (marcador de
   posición) y Windows denegaba su ejecución. El código se revisó a mano con cuidado
   (sintaxis de Godot 4, tipado), pero **lo primero que debe hacer la siguiente sesión es
@@ -131,7 +144,14 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
 - **No se puede extraer con alerta activa** (sí en evasión): obliga a esconderse.
 - **Radar bloqueado en alerta/evasión**: castiga ser descubierto sin hacer injugable.
 - **Cámara con orientación fija** (norte arriba) y leve inclinación: WASD siempre coincide
-  con la pantalla.
+  con la pantalla. Los modos especiales (primera persona, pared) interpolan posición,
+  orientación (slerp de cuaterniones) y FOV para que los cambios no sean bruscos.
+- **Esquinas desde la rejilla y no con rayos**: los muros siguen la rejilla, así que la
+  normal se redondea al eje dominante y la esquina se encuentra recorriendo celdas a lo
+  largo del muro. Es exacto, barato y fácil de probar. Las esquinas interiores (el muro
+  gira hacia el jugador) se ignoran porque no hay nada que ver detrás.
+- **Primera persona sin desplazamiento**: mantiene el sigilo basado en la vista cenital
+  (los conos y el radar) y convierte la primera persona en una herramienta para observar.
 - **Variables `game` sin tipo**: los scripts acceden a miembros propios de otros scripts
   (`game.level.find_path`). Tipar como `Node` provocaría errores de compilación en GDScript.
   Se evitan `class_name` para no depender de la caché global de clases del editor; las
@@ -158,7 +178,8 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
 - **Validar el mapa** tras editarlo: comprobar que todas las filas de `MAP` tienen la
   misma longitud, que `P`, `K`, `D` y al menos una `X` existen y que los waypoints caen en
   celdas `.`/`s`.
-- Controles: WASD/flechas, Shift correr, C/Ctrl agacharse, Z tumbarse, Q golpear pared,
+- Controles: WASD/flechas, Shift correr, C/Ctrl agacharse, Z tumbarse, V primera persona,
+  empujar contra un muro para apoyarse, Q golpear pared,
   E/Espacio neutralizar, rueda zoom, Esc/P pausa, R reiniciar, H ayuda.
 
 ## 7. Problemas conocidos y próximos pasos
@@ -181,6 +202,13 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
    rayo o con la distancia de camino A*.
 10. Revisar la transición de pie -> tumbado (rotación alrededor de la cadera) y que la
     cápsula horizontal no se encaje al girar junto a una pared.
+11. Cámara de esquina: revisar con el juego en marcha los desplazamientos de
+    `_wall_view` (0.6 / 2.2 / 3.0 m) y que no quede tapada por muros cercanos; si hace falta,
+    añadir un rayo desde el punto mirado hacia la cámara y acercarla al impacto.
+12. En primera persona, los iconos ?/! (`Label3D` con `no_depth_test`) se ven a través de
+    las paredes; decidir si se mantienen como ayuda o se activa la prueba de profundidad.
+13. Opcional: permitir "asomarse" en primera persona desde la pared o moverse despacio en
+    primera persona si se prefiere ese estilo.
 
 ## 8. Flujo de trabajo con Git
 - Rama `main` estable; cada funcionalidad en `feature/<nombre>` fusionada con
