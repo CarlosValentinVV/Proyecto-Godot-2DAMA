@@ -4,7 +4,7 @@ extends Node3D
 
 const InputSetup = preload("res://scripts/systems/input_setup.gd")
 const LevelBuilder = preload("res://scripts/level/level_builder.gd")
-const TopDownCamera = preload("res://scripts/camera/top_down_camera.gd")
+const GameCamera = preload("res://scripts/camera/game_camera.gd")
 const Player = preload("res://scripts/player/player.gd")
 const AlertManager = preload("res://scripts/systems/alert_manager.gd")
 const Sfx = preload("res://scripts/systems/sfx.gd")
@@ -34,6 +34,7 @@ var _hint_cooldown := 0.0
 
 
 func _ready() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE  # por si se reinicia desde primera persona
 	InputSetup.setup()
 	_setup_environment()
 
@@ -69,8 +70,9 @@ func _ready() -> void:
 		c.setup(self, data)
 		cameras.append(c)
 
-	camera = TopDownCamera.new()
+	camera = GameCamera.new()
 	camera.name = "Camera"
+	camera.game = self
 	add_child(camera)
 	camera.target = player
 	camera.snap_to_target()
@@ -177,6 +179,7 @@ func _end_game(success: bool) -> void:
 		return
 	game_over = true
 	player.input_enabled = false
+	camera.set_first_person(false)
 	sfx.play("clear" if success else "fail")
 	var minutes := int(elapsed) / 60
 	var seconds := int(elapsed) % 60

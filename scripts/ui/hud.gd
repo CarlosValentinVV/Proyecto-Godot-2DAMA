@@ -10,7 +10,9 @@ Shift — correr (pasos más ruidosos)
 C / Ctrl — agacharse · Z — tumbarse
 Q — golpear pared (atrae guardias)
 E / Espacio — neutralizar por la espalda
-Rueda — zoom · Esc/P — pausa
+Rueda — zoom · V — primera persona
+Empuja contra un muro — apoyarte (cámara de esquina)
+Esc/P — pausa
 R — reiniciar · H — ocultar ayuda"""
 
 var game
@@ -22,6 +24,8 @@ var _health_bar: ProgressBar
 var _health_fill: StyleBoxFlat
 var _stance: Label
 var _noise: Label
+var _mode_hint: Label
+var _crosshair: Label
 var _card: Label
 var _message: Label
 var _help: Label
@@ -99,9 +103,22 @@ func _ready() -> void:
 	_help.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	_help.offset_left = -400
 	_help.offset_right = -16
-	_help.offset_top = -170
+	_help.offset_top = -200
 	_help.offset_bottom = -16
 	_help.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+
+	# Aviso del modo de cámara (primera persona / apoyado en la pared) bajo el banner.
+	_mode_hint = _label("", 18, Color(0.75, 0.95, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
+	root.add_child(_mode_hint)
+	_mode_hint.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_mode_hint.offset_top = 76
+	_mode_hint.offset_bottom = 104
+
+	_crosshair = _label("+", 28, Color(0.6, 1.0, 0.7, 0.85), HORIZONTAL_ALIGNMENT_CENTER)
+	_crosshair.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	root.add_child(_crosshair)
+	_crosshair.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_crosshair.visible = false
 
 	_pause = _label("PAUSA\n\nEsc / P para continuar", 44, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	_pause.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -185,6 +202,15 @@ func _process(delta: float) -> void:
 
 	_objective.text = game.objective_text()
 
+	var cam = game.camera
+	_crosshair.visible = cam.is_first_person()
+	if cam.is_first_person():
+		_mode_hint.text = "PRIMERA PERSONA — ratón o WASD para mirar · V para volver"
+	elif p.is_wall_pressing:
+		_mode_hint.text = "APOYADO EN LA PARED — %s · Q golpear · aléjate del muro para soltarte" % ("esquina a la vista" if cam.corner_active else "desplázate de lado")
+	else:
+		_mode_hint.text = ""
+
 	match game.alert.phase:
 		1:
 			var t: float = game.alert.ALERT_LOSE_TIME - game.alert.lost_timer
@@ -210,5 +236,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("pause") and not game.game_over:
 		get_tree().paused = not get_tree().paused
 		_pause.visible = get_tree().paused
+		# En primera persona el ratón está capturado: se libera durante la pausa.
+		if get_tree().paused:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		elif game.camera.is_first_person():
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif event.is_action_pressed("help"):
 		_help.visible = not _help.visible

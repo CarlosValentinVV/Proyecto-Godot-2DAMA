@@ -57,6 +57,9 @@ var _amp := 0.0
 var _crouch := 0.0
 var _aim := 0.0
 var _prone := 0.0
+var _wall := 0.0
+var _wall_active := false
+var _wall_look := 0.0
 var _time := 0.0
 var _down := false
 
@@ -241,8 +244,31 @@ func update_pose(delta: float, speed: float, crouching: bool, aiming := false, p
 		if scarf_tails:
 			var flutter := sin(_time * 11.0) * 0.12 * minf(_amp, 1.0)
 			scarf_tails.rotation = Vector3(-(0.15 + 0.6 * minf(_amp, 1.3)) + flutter, 0, flutter * 0.5)
+		_apply_wall_pose(delta)
 
 	_apply_prone_pose()
+
+
+## Activa la pose de espaldas a la pared. look_side: +1 mira a su derecha, -1 a su izquierda.
+func set_wall_press(active: bool, look_side := 0.0) -> void:
+	_wall_active = active
+	if active:
+		_wall_look = look_side
+
+
+## Espalda pegada al muro, brazos abiertos con las palmas contra él y la cabeza
+## girada hacia la esquina por la que se va a asomar.
+func _apply_wall_pose(delta: float) -> void:
+	_wall = lerpf(_wall, 1.0 if _wall_active else 0.0, 1.0 - exp(-10.0 * delta))
+	if _wall < 0.001:
+		return
+	for i in 2:
+		var side := -1.0 if i == 0 else 1.0
+		shoulders[i].rotation = shoulders[i].rotation.lerp(Vector3(-0.35, 0, 0.55 * side), _wall)
+		elbows[i].rotation = elbows[i].rotation.lerp(Vector3(0.15, 0, 0), _wall)
+	spine.rotation.x = lerpf(spine.rotation.x, 0.05 - 0.15 * _crouch, _wall)
+	spine.rotation.y = lerpf(spine.rotation.y, 0.0, _wall)
+	head.rotation.y = lerpf(head.rotation.y, -0.75 * _wall_look, _wall)
 
 
 ## Mezcla la pose actual con la de arrastrarse boca abajo según `_prone` (0..1).

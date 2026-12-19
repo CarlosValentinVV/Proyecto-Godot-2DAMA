@@ -51,6 +51,10 @@ func _process(_delta: float) -> bool:
 			_check(pl.get_step_noise_radius() == 0.0, "arrastrarse es silencioso")
 			pl._set_stance(0)
 			_check(not pl.is_prone and not pl.is_crouching, "se puede volver a ponerse de pie")
+			print("[smoke] Esquinas")
+			var corner = main.level.find_wall_corner(Vector3(27, 0, 21), Vector3(-1, 0, 0), 1.0, 3.5)
+			_check(corner != null and corner.distance_to(Vector3(28, 0, 18)) < 0.01, "detecta la esquina norte del bloque central")
+			_check(main.level.find_wall_corner(Vector3(27, 0, 21), Vector3(-1, 0, 0), -1.0, 3.5) == null, "no hay esquina al sur dentro del alcance")
 			print("[smoke] Neutralización por la espalda")
 			var g = main.guards[5]
 			main.player.global_position = g.global_position - g.forward() * 1.2
@@ -62,7 +66,21 @@ func _process(_delta: float) -> bool:
 		240:
 			_check(main.alert.phase == 1, "plantarse delante de un guardia provoca ALERTA")
 			_check(main.alert.alert_count == 1, "se contabiliza una alerta")
-		260:
+			print("[smoke] Apoyarse en la pared")
+			main.player.global_position = Vector3(3, 0, 39)  # junto al muro oeste, zona de inicio
+			Input.action_press("move_left")
+		290:
+			_check(main.player.is_wall_pressing, "empujar contra el muro apoya al agente en él")
+			_check(main.player.wall_normal.is_equal_approx(Vector3(1, 0, 0)), "la normal del muro apunta hacia el agente")
+			_check(main.camera.mode == 2, "la cámara pasa al modo pared")
+			Input.action_release("move_left")
+			print("[smoke] Primera persona")
+			main.camera.set_first_person(true)
+			_check(main.camera.is_first_person() and not main.player._visual.visible, "primera persona activa y modelo oculto")
+			_check(main.player.get_eye_position().y > 1.5, "la cámara va a la altura de los ojos")
+			main.camera.set_first_person(false)
+			_check(not main.camera.is_first_person() and main.player._visual.visible, "se vuelve a la vista cenital")
+		300:
 			if failures.is_empty():
 				print("[smoke] TODO CORRECTO")
 				quit(0)

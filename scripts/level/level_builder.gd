@@ -78,6 +78,36 @@ func door_position() -> Vector3:
 	return cell_to_world(door_cell)
 
 
+## Celda que bloquea la visión y a la que te puedes pegar (muro, pila alta, puerta cerrada).
+func is_tall_solid(c: Vector2i) -> bool:
+	var ch := cell_char(c)
+	return ch == "#" or ch == "C" or (ch == "D" and not door_open)
+
+
+## Busca la esquina exterior del muro al que está pegado el jugador.
+##   pos: posición del jugador; normal: normal del muro (eje X o Z, apunta hacia el jugador);
+##   side: +1 / -1 = sentido a lo largo del muro (tangente = normal girada 90°).
+## Devuelve la posición de la esquina (y = 0) si está a menos de max_dist metros,
+## o null si el muro sigue, gira hacia el jugador (esquina interior) o algo bloquea el paso.
+func find_wall_corner(pos: Vector3, normal: Vector3, side: float, max_dist: float) -> Variant:
+	var pc := world_to_cell(pos)
+	var nc := Vector2i(roundi(normal.x), roundi(normal.z))
+	var tc := Vector2i(-nc.y, nc.x) * (1 if side >= 0.0 else -1)
+	var wall := pc - nc
+	if not is_tall_solid(wall):
+		return null
+	var max_k := int(ceil(max_dist / CELL)) + 1
+	for k in max_k:
+		if not is_tall_solid(wall + tc * (k + 1)):
+			var wc := cell_to_world(wall + tc * k)
+			var corner := wc + Vector3(nc.x, 0, nc.y) * CELL * 0.5 + Vector3(tc.x, 0, tc.y) * CELL * 0.5
+			var along := (corner - pos).dot(Vector3(tc.x, 0, tc.y))
+			return corner if along <= max_dist else null
+		if not is_walkable(pc + tc * (k + 1)):
+			return null  # el camino junto al muro se corta antes de la esquina
+	return null
+
+
 ## Devuelve la celda transitable más cercana a `c` (búsqueda en anillos).
 func nearest_walkable(c: Vector2i) -> Vector2i:
 	if is_walkable(c):

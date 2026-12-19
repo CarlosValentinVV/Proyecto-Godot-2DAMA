@@ -1,7 +1,12 @@
 extends CharacterBody3D
 ## Agente infiltrado ("Grulla").
 ## Controles: WASD/flechas mover, Shift correr, C/Ctrl agacharse, Z tumbarse,
-## Q golpear una pared cercana (atrae guardias), E/Espacio neutralizar por la espalda.
+## Q golpear una pared cercana (atrae guardias), E/Espacio neutralizar por la espalda,
+## V vista en primera persona (el agente se queda quieto y se mira con ratón/WASD).
+##
+## Apoyarse en la pared: seguir empujando contra un muro alto ~0.25 s pone al agente
+## de espaldas a él. Entonces solo se desplaza a lo largo del muro (se detiene en el
+## borde) y la cámara se sitúa en la esquina cercana. Alejarse del muro lo suelta.
 ##
 ## Posturas:
 ##   STAND   4 m/s (7 m/s corriendo). Pasos audibles (radio 3.5 m; 7 m corriendo).
@@ -40,6 +45,12 @@ const STEP_NOISE_CROUCH := 0.0
 const STEP_NOISE_PRONE := 0.0
 
 const KNOCK_NOISE_RADIUS := 10.0
+
+# Apoyarse en la pared: empujar contra un muro alto durante WALL_PRESS_TIME lo activa.
+const WALL_PRESS_TIME := 0.25
+const WALL_SIDESTEP_SPEED := 2.2
+const WALL_SIDESTEP_SPEED_CROUCH := 1.3
+const STEP_NOISE_WALL := 1.5  # desplazarse de pie pegado a la pared es más discreto
 const MAX_HEALTH := 100.0
 const REGEN_DELAY := 6.0
 const REGEN_RATE := 3.0
@@ -55,7 +66,12 @@ var is_moving := false
 var is_dead := false
 var has_keycard := false
 var input_enabled := true
+# Apoyado en una pared (lo consultan la cámara y el HUD).
+var is_wall_pressing := false
+var wall_normal := Vector3.ZERO  # normal del muro (apunta hacia el jugador)
+var wall_side := 0.0  # último sentido de desplazamiento lateral (+1/-1) sobre la tangente
 
+var _press_timer := 0.0
 var _transition_timer := 0.0
 var _step_distance := 0.0
 var _step_count := 0
@@ -97,25 +113,23 @@ func _physics_process(delta: float) -> void:
 	_handle_stance_input()
 	_transition_timer = maxf(0.0, _transition_timer - delta)
 
+	if Input.is_action_just_pressed("first_person"):
+		game.camera.set_first_person(not game.camera.is_first_person())
+		if game.camera.is_first_person():
+			_exit_wall_press()
+	var first_person: bool = game.camera.is_first_person()
+
 	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	var dir := Vector3(input.x, 0.0, input.y)
-	if _transition_timer > 0.0:
-		dir = Vector3.ZERO  # tumbándose o levantándose
-	is_moving = dir.length() > 0.1
+	if _transition_timer > 0.0 or first_person:
+		dir = Vector3.ZERO  # tumbándose/levantándose, o mirando en primera persona
+	if first_person:
+		rotation.y = game.camera.fp_yaw  # el cuerpo gira con la mirada
 
-	# Correr te pone de pie desde agachado; tumbado no se puede correr.
-	is_running = Input.is_action_pressed("run") and is_moving and stance != Stance.PRONE
-	if is_running and stance == Stance.CROUCH:
-		_set_stance(Stance.STAND)
-
-	velocity = dir * _current_speed()
-	move_and_slide()
-	global_position.y = 0.0
-
-	if is_moving:
-		var target_yaw := atan2(-dir.x, -dir.z)
-		var sharp := TURN_SHARPNESS_PRONE if stance == Stance.PRONE else TURN_SHARPNESS
-		rotation.y = lerp_angle(rotation.y, target_yaw, 1.0 - exp(-sharp * delta))
+	if is_wall_pressing:
+		_process_wall_press(dir, delta)
+	else:
+		_process_free_move(dir, delta)
 
 	_update_footsteps(delta)
 
@@ -125,6 +139,7 @@ func _physics_process(delta: float) -> void:
 		if stance == Stance.PRONE:
 			game.show_message("Levántate para neutralizar a un guardia", 1.5)
 		else:
+			_exit_wall_press()
 			game.try_takedown()
 
 	# Regeneración lenta solo si no hay alerta y no te han herido hace poco.
@@ -154,6 +169,8 @@ func _handle_stance_input() -> void:
 func _set_stance(new_stance: int) -> void:
 	if new_stance == stance:
 		return
+	if new_stance == Stance.PRONE:
+		_exit_wall_press()  # no se puede estar tumbado y apoyado en la pared
 	if new_stance == Stance.PRONE or stance == Stance.PRONE:
 		_transition_timer = PRONE_TRANSITION
 		game.sfx.play("crawl", -8.0, 0.8)  # roce de la ropa al echarse/levantarse
@@ -188,6 +205,139 @@ func _current_speed() -> float:
 	return RUN_SPEED if is_running else WALK_SPEED
 
 
+# --- Movimiento libre y apoyo en la pared ----------------------------------
+
+func _process_free_move(dir: Vector3, delta: float) -> void:
+	is_moving = dir.length() > 0.1
+	# Correr te pone de pie desde agachado; tumbado no se puede correr.
+	is_running = Input.is_action_pressed("run") and is_moving and stance != Stance.PRONE
+	if is_running and stance == Stance.CROUCH:
+		_set_stance(Stance.STAND)
+
+	velocity = dir * _current_speed()
+	move_and_slide()
+	global_position.y = 0.0
+
+	if is_moving:
+		var target_yaw := atan2(-dir.x, -dir.z)
+		var sharp := TURN_SHARPNESS_PRONE if stance == Stance.PRONE else TURN_SHARPNESS
+		rotation.y = lerp_angle(rotation.y, target_yaw, 1.0 - exp(-sharp * delta))
+	_check_wall_contact(dir, delta)
+
+
+## Si el jugador sigue empujando contra un muro alto, al cabo de WALL_PRESS_TIME
+## se apoya de espaldas en él.
+func _check_wall_contact(dir: Vector3, delta: float) -> void:
+	if stance == Stance.PRONE or not is_moving:
+		_press_timer = 0.0
+		return
+	var d := dir.normalized()
+	var pushing := Vector3.ZERO
+	for i in get_slide_collision_count():
+		var col := get_slide_collision(i)
+		var collider = col.get_collider()
+		if not (collider is CollisionObject3D) or (collider.collision_layer & 1) == 0:
+			continue  # solo muros, pilas altas y puerta (capa 1), no cajas bajas
+		var n := col.get_normal()
+		n.y = 0.0
+		if n.length() < 0.5:
+			continue
+		n = _axis_align(n)
+		if d.dot(n) < -0.75:
+			pushing = n
+			break
+	if pushing != Vector3.ZERO:
+		_press_timer += delta
+		if _press_timer >= WALL_PRESS_TIME:
+			_enter_wall_press(pushing)
+	else:
+		_press_timer = 0.0
+
+
+## Los muros del nivel siguen la rejilla: redondeamos la normal al eje dominante.
+func _axis_align(n: Vector3) -> Vector3:
+	if absf(n.x) >= absf(n.z):
+		return Vector3(signf(n.x), 0.0, 0.0)
+	return Vector3(0.0, 0.0, signf(n.z))
+
+
+func _enter_wall_press(n: Vector3) -> void:
+	is_wall_pressing = true
+	wall_normal = n
+	_press_timer = 0.0
+	is_running = false
+	# Mira por defecto hacia la esquina más cercana (si la hay).
+	var t := Vector3(-n.z, 0.0, n.x)
+	wall_side = 0.0
+	var best := INF
+	for s in [1.0, -1.0]:
+		var c = game.level.find_wall_corner(global_position, n, s, 6.0)
+		if c != null:
+			var dist := absf((c - global_position).dot(t))
+			if dist < best:
+				best = dist
+				wall_side = s
+	if wall_side == 0.0:
+		wall_side = 1.0
+	game.sfx.play("crawl", -14.0, 1.3)  # la espalda contra la pared
+
+
+func _exit_wall_press() -> void:
+	is_wall_pressing = false
+	_press_timer = 0.0
+
+
+## Pegado a la pared: solo se desplaza a lo largo de ella y se detiene en el borde.
+## Alejarse del muro (empujar en el sentido de la normal) suelta al personaje.
+func _process_wall_press(dir: Vector3, delta: float) -> void:
+	var t := Vector3(-wall_normal.z, 0.0, wall_normal.x)
+	is_running = false
+	if dir.dot(wall_normal) > 0.5:
+		_exit_wall_press()
+		_process_free_move(dir, delta)
+		return
+	var lateral := dir.dot(t)
+	velocity = Vector3.ZERO
+	is_moving = false
+	if absf(lateral) > 0.3:
+		var s := signf(lateral)
+		wall_side = s
+		# Solo avanza si sigue habiendo muro detrás un poco más allá: se para en la esquina.
+		if _wall_behind(global_position + t * s * 0.45 + Vector3.UP):
+			var spd := WALL_SIDESTEP_SPEED_CROUCH if stance == Stance.CROUCH else WALL_SIDESTEP_SPEED
+			velocity = t * s * spd
+			is_moving = true
+	velocity += -wall_normal * 0.6  # se mantiene pegado
+	move_and_slide()
+	global_position.y = 0.0
+	var face := atan2(-wall_normal.x, -wall_normal.z)  # de espaldas al muro
+	rotation.y = lerp_angle(rotation.y, face, 1.0 - exp(-12.0 * delta))
+	if not _wall_behind(global_position + Vector3.UP):
+		_exit_wall_press()
+
+
+func _wall_behind(origin: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(origin, origin - wall_normal * 0.8, 1)
+	return not get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
+# --- Primera persona -------------------------------------------------------
+
+## Posición de los ojos para la cámara en primera persona, según la postura.
+func get_eye_position() -> Vector3:
+	var fwd := Vector3(-sin(rotation.y), 0.0, -cos(rotation.y))
+	match stance:
+		Stance.CROUCH:
+			return global_position + fwd * 0.25 + Vector3.UP * 1.15
+		Stance.PRONE:
+			return global_position + fwd * 0.8 + Vector3.UP * 0.32
+	return global_position + fwd * 0.12 + Vector3.UP * 1.62
+
+
+## En primera persona se oculta el modelo propio para que no tape la vista.
+func set_model_visible(value: bool) -> void:
+	_visual.visible = value
+
 # --- Pasos -----------------------------------------------------------------
 
 ## Radio del ruido que hace cada paso con la postura/velocidad actuales.
@@ -197,6 +347,8 @@ func get_step_noise_radius() -> float:
 			return STEP_NOISE_CROUCH
 		Stance.PRONE:
 			return STEP_NOISE_PRONE
+	if is_wall_pressing:
+		return STEP_NOISE_WALL
 	return STEP_NOISE_RUN if is_running else STEP_NOISE_WALK
 
 
@@ -229,6 +381,8 @@ func _footstep() -> void:
 		Stance.STAND:
 			if is_running:
 				game.sfx.play("step_run", -2.0, pitch)
+			elif is_wall_pressing:
+				game.sfx.play("step", -13.0, pitch)
 			else:
 				game.sfx.play("step", -6.0, pitch)
 		Stance.CROUCH:
@@ -248,6 +402,13 @@ func _update_visual(delta: float) -> void:
 	var real := get_real_velocity()
 	var speed := Vector2(real.x, real.z).length()
 	_visual.update_pose(delta, speed, is_crouching, false, is_prone)
+	# Apoyado en la pared, la cabeza mira hacia el lado de la esquina (derecha = +1).
+	var look_side := 0.0
+	if is_wall_pressing:
+		var right := Vector3(cos(rotation.y), 0.0, -sin(rotation.y))
+		var along := Vector3(-wall_normal.z, 0.0, wall_normal.x) * wall_side
+		look_side = signf(along.dot(right))
+	_visual.set_wall_press(is_wall_pressing, look_side)
 	_visual.set_flash(1.0 - _since_damage * 4.0)
 
 
