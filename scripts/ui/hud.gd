@@ -1,0 +1,198 @@
+extends CanvasLayer
+## Interfaz: radar, aviso de fase de alerta, objetivo, vida, postura, mensajes,
+## ayuda de controles, pausa y pantalla final con estadísticas.
+## Se procesa siempre (también en pausa) para poder reanudar o reiniciar.
+
+const Radar = preload("res://scripts/ui/radar.gd")
+
+const CONTROLS_TEXT := """WASD / Flechas — moverse
+Shift — correr (hace ruido)
+C / Ctrl — agacharse
+Q — golpear pared (atrae guardias)
+E / Espacio — neutralizar por la espalda
+Rueda — zoom · Esc/P — pausa
+R — reiniciar · H — ocultar ayuda"""
+
+var game
+
+var _radar: Control
+var _banner: Label
+var _objective: Label
+var _health_bar: ProgressBar
+var _health_fill: StyleBoxFlat
+var _stance: Label
+var _card: Label
+var _message: Label
+var _help: Label
+var _pause: Label
+var _end_panel: ColorRect
+var _end_title: Label
+var _end_stats: Label
+var _message_timer := 0.0
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	layer = 10
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root)
+
+	_radar = Radar.new()
+	_radar.game = game
+	_radar.position = Vector2(16, 16)
+	_radar.size = Vector2(220, 220)
+	root.add_child(_radar)
+
+	_banner = _label("", 40, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	root.add_child(_banner)
+	_banner.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_banner.offset_top = 16
+	_banner.offset_bottom = 72
+
+	_objective = _label("", 18, Color(0.85, 0.95, 1.0), HORIZONTAL_ALIGNMENT_RIGHT)
+	_objective.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	root.add_child(_objective)
+	_objective.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_objective.offset_left = -440
+	_objective.offset_right = -16
+	_objective.offset_top = 16
+	_objective.offset_bottom = 120
+
+	var status := VBoxContainer.new()
+	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(status)
+	status.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	status.offset_left = 16
+	status.offset_right = 340
+	status.offset_top = -120
+	status.offset_bottom = -16
+	status.add_child(_label("VIDA", 16, Color(0.7, 1.0, 0.8)))
+	_health_bar = ProgressBar.new()
+	_health_bar.custom_minimum_size = Vector2(300, 18)
+	_health_bar.show_percentage = false
+	_health_bar.max_value = 100.0
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0.05, 0.1, 0.08, 0.8)
+	_health_fill = StyleBoxFlat.new()
+	_health_fill.bg_color = Color(0.3, 0.9, 0.5)
+	_health_bar.add_theme_stylebox_override("background", bg)
+	_health_bar.add_theme_stylebox_override("fill", _health_fill)
+	status.add_child(_health_bar)
+	_stance = _label("", 18, Color.WHITE)
+	status.add_child(_stance)
+	_card = _label("", 16, Color(1.0, 0.9, 0.4))
+	status.add_child(_card)
+
+	_message = _label("", 22, Color(1.0, 1.0, 0.85), HORIZONTAL_ALIGNMENT_CENTER)
+	root.add_child(_message)
+	_message.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_message.offset_top = -170
+	_message.offset_bottom = -130
+
+	_help = _label(CONTROLS_TEXT, 14, Color(0.8, 0.85, 0.9), HORIZONTAL_ALIGNMENT_RIGHT)
+	root.add_child(_help)
+	_help.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_help.offset_left = -400
+	_help.offset_right = -16
+	_help.offset_top = -170
+	_help.offset_bottom = -16
+	_help.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+
+	_pause = _label("PAUSA\n\nEsc / P para continuar", 44, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	_pause.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	root.add_child(_pause)
+	_pause.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pause.visible = false
+
+	_end_panel = ColorRect.new()
+	_end_panel.color = Color(0, 0, 0, 0.78)
+	_end_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_end_panel)
+	_end_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var vb := VBoxContainer.new()
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	_end_panel.add_child(vb)
+	vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_end_title = _label("", 56, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	vb.add_child(_end_title)
+	_end_stats = _label("", 22, Color(0.9, 0.9, 0.9), HORIZONTAL_ALIGNMENT_CENTER)
+	vb.add_child(_end_stats)
+	_end_panel.visible = false
+
+	show_message("Infíltrate en el Depósito Kestrel. Pulsa H para ver/ocultar los controles.", 5.0)
+
+
+func _label(text: String, font_size: int, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = align
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_color_override("font_color", color)
+	l.add_theme_color_override("font_outline_color", Color.BLACK)
+	l.add_theme_constant_override("outline_size", 6)
+	return l
+
+
+func show_message(text: String, duration := 2.5) -> void:
+	_message.text = text
+	_message_timer = duration
+	_message.modulate.a = 1.0
+
+
+func show_end(success: bool, stats_text: String) -> void:
+	_end_panel.visible = true
+	_pause.visible = false
+	_end_title.text = "MISIÓN CUMPLIDA" if success else "MISIÓN FALLIDA"
+	_end_title.add_theme_color_override("font_color", Color(0.4, 1.0, 0.5) if success else Color(1.0, 0.3, 0.25))
+	_end_stats.text = stats_text + "\n\nPulsa R para volver a intentarlo"
+
+
+func _process(delta: float) -> void:
+	if game == null or game.player == null:
+		return
+	var p = game.player
+	_health_bar.value = p.health
+	_health_fill.bg_color = Color(0.9, 0.25, 0.2).lerp(Color(0.3, 0.9, 0.5), p.health / 100.0)
+
+	var stance := "DE PIE"
+	if p.is_crouching:
+		stance = "AGACHADO"
+	elif p.is_running:
+		stance = "CORRIENDO (ruidoso)"
+	if game.level.is_shadow(p.global_position):
+		stance += " · EN SOMBRA"
+	_stance.text = stance
+	_card.text = "Tarjeta de acceso: OBTENIDA" if p.has_keycard else "Tarjeta de acceso: —"
+
+	_objective.text = game.objective_text()
+
+	match game.alert.phase:
+		1:
+			var t: float = game.alert.ALERT_LOSE_TIME - game.alert.lost_timer
+			_banner.text = "¡ALERTA!  %.1f" % t if game.alert.lost_timer > 0.0 else "¡ALERTA!"
+			_banner.add_theme_color_override("font_color", Color(1.0, 0.2, 0.15))
+			_banner.visible = fmod(Time.get_ticks_msec() / 1000.0, 0.6) < 0.45
+		2:
+			_banner.text = "EVASIÓN  %.1f" % game.alert.evasion_timer
+			_banner.add_theme_color_override("font_color", Color(1.0, 0.75, 0.2))
+			_banner.visible = true
+		_:
+			_banner.text = ""
+
+	if _message_timer > 0.0:
+		_message_timer -= delta
+		_message.modulate.a = clampf(_message_timer / 0.5, 0.0, 1.0)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("restart"):
+		get_tree().paused = false
+		get_tree().reload_current_scene()
+	elif event.is_action_pressed("pause") and not game.game_over:
+		get_tree().paused = not get_tree().paused
+		_pause.visible = get_tree().paused
+	elif event.is_action_pressed("help"):
+		_help.visible = not _help.visible
