@@ -15,7 +15,7 @@ const MAX_HEALTH := 100.0
 const REGEN_DELAY := 6.0
 const REGEN_RATE := 3.0
 
-var game: Node  # main.gd
+var game  # main.gd (sin tipo: se accede a propiedades propias como game.alert)
 var health := MAX_HEALTH
 var is_crouching := false
 var is_running := false
