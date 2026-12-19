@@ -11,6 +11,7 @@ extends CharacterBody3D
 ## la postura del jugador y si está en sombra. Al llegar a 1 se da la alarma.
 
 const VisionCone = preload("res://scripts/enemies/vision_cone.gd")
+const HumanoidModel = preload("res://scripts/models/humanoid_model.gd")
 
 enum State { PATROL, SUSPICIOUS, ALERT, SEARCH, KO }
 
@@ -58,7 +59,7 @@ var _body_check_timer := 0.0
 var _poi := Vector3.ZERO
 var _reported_bodies: Array = []
 
-var _visual: Node3D
+var _visual  # humanoid_model.gd (estilo GUARD)
 var _label: Label3D
 var _collision: CollisionShape3D
 
@@ -95,40 +96,8 @@ func _build_visual() -> void:
 	_collision.position.y = 0.85
 	add_child(_collision)
 
-	_visual = Node3D.new()
+	_visual = HumanoidModel.new(HumanoidModel.Style.GUARD)
 	add_child(_visual)
-	var uniform := StandardMaterial3D.new()
-	uniform.albedo_color = Color(0.42, 0.45, 0.32)
-	var body := MeshInstance3D.new()
-	var cap := CapsuleMesh.new()
-	cap.radius = 0.35
-	cap.height = 1.55
-	body.mesh = cap
-	body.material_override = uniform
-	body.position.y = 0.78
-	_visual.add_child(body)
-
-	var helmet := MeshInstance3D.new()
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.24
-	sphere.height = 0.36
-	helmet.mesh = sphere
-	var helmet_mat := StandardMaterial3D.new()
-	helmet_mat.albedo_color = Color(0.25, 0.28, 0.2)
-	helmet.material_override = helmet_mat
-	helmet.position.y = 1.66
-	_visual.add_child(helmet)
-
-	# Arma apuntando hacia delante (-Z): deja claro hacia dónde mira.
-	var rifle := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(0.1, 0.12, 0.75)
-	rifle.mesh = box
-	var rifle_mat := StandardMaterial3D.new()
-	rifle_mat.albedo_color = Color(0.08, 0.08, 0.08)
-	rifle.material_override = rifle_mat
-	rifle.position = Vector3(0.22, 1.1, -0.42)
-	_visual.add_child(rifle)
 
 	_label = Label3D.new()
 	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -312,8 +281,7 @@ func knock_out() -> void:
 	velocity = Vector3.ZERO
 	collision_layer = 0
 	collision_mask = 0
-	_visual.rotation_degrees.x = 90.0
-	_visual.position.y = 0.35
+	_visual.set_down(true)
 	cone.clear_cone()
 	_label.text = "Zz"
 	_label.modulate = Color(0.7, 0.8, 1.0)
@@ -337,8 +305,7 @@ func _process_ko(delta: float) -> void:
 	state = State.PATROL
 	collision_layer = 8
 	collision_mask = 1 | 2 | 4
-	_visual.rotation_degrees.x = 0.0
-	_visual.position.y = 0.0
+	_visual.set_down(false)
 	_reported_bodies.clear()
 	investigate(global_position)  # se despierta desconfiado
 
@@ -428,7 +395,7 @@ func _shoot(p, dist: float) -> void:
 	if p.is_running:
 		hit_chance *= 0.7
 	var hit := randf() < hit_chance
-	var muzzle := global_position + Vector3(0, 1.1, 0) + forward() * 0.8
+	var muzzle: Vector3 = _visual.get_muzzle_position()
 	var end: Vector3 = p.global_position + Vector3(0, 1.0, 0)
 	if not hit:
 		end += Vector3(randf_range(-1.5, 1.5), randf_range(-0.3, 0.5), randf_range(-1.5, 1.5))
@@ -487,6 +454,8 @@ func _check_stuck(delta: float) -> void:
 # --- Presentación ----------------------------------------------------------
 
 func _update_visuals() -> void:
+	var real := get_real_velocity()
+	_visual.update_pose(get_physics_process_delta_time(), Vector2(real.x, real.z).length(), false, state == State.ALERT)
 	var color := COLOR_PATROL
 	match state:
 		State.PATROL:

@@ -5,6 +5,7 @@ extends CharacterBody3D
 
 signal died
 
+const HumanoidModel = preload("res://scripts/models/humanoid_model.gd")
 const WALK_SPEED := 4.0
 const RUN_SPEED := 7.0
 const CROUCH_SPEED := 1.9
@@ -26,8 +27,7 @@ var input_enabled := true
 
 var _noise_timer := 0.0
 var _since_damage := 99.0
-var _visual: Node3D
-var _body_mat: StandardMaterial3D
+var _visual  # humanoid_model.gd (estilo AGENT)
 var _collision: CollisionShape3D
 
 
@@ -47,43 +47,8 @@ func _build_visual() -> void:
 	_collision.position.y = 0.85
 	add_child(_collision)
 
-	_visual = Node3D.new()
+	_visual = HumanoidModel.new(HumanoidModel.Style.AGENT)
 	add_child(_visual)
-	_body_mat = StandardMaterial3D.new()
-	_body_mat.albedo_color = Color(0.16, 0.3, 0.36)
-	var body := MeshInstance3D.new()
-	var cap := CapsuleMesh.new()
-	cap.radius = 0.33
-	cap.height = 1.5
-	body.mesh = cap
-	body.material_override = _body_mat
-	body.position.y = 0.75
-	_visual.add_child(body)
-
-	var head := MeshInstance3D.new()
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.2
-	sphere.height = 0.4
-	head.mesh = sphere
-	var head_mat := StandardMaterial3D.new()
-	head_mat.albedo_color = Color(0.12, 0.14, 0.16)
-	head.material_override = head_mat
-	head.position.y = 1.62
-	_visual.add_child(head)
-
-	# Pañuelo naranja: rasgo distintivo y además indica hacia dónde mira el jugador.
-	var scarf := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(0.5, 0.12, 0.25)
-	scarf.mesh = box
-	var scarf_mat := StandardMaterial3D.new()
-	scarf_mat.albedo_color = Color(1.0, 0.5, 0.1)
-	scarf_mat.emission_enabled = true
-	scarf_mat.emission = Color(0.8, 0.3, 0.0)
-	scarf_mat.emission_energy_multiplier = 0.4
-	scarf.material_override = scarf_mat
-	scarf.position = Vector3(0, 1.35, -0.2)
-	_visual.add_child(scarf)
 
 
 func _physics_process(delta: float) -> void:
@@ -91,6 +56,8 @@ func _physics_process(delta: float) -> void:
 	if is_dead or not input_enabled:
 		velocity = Vector3.ZERO
 		is_moving = false
+		if not is_dead:
+			_visual.update_pose(delta, 0.0, is_crouching)
 		return
 
 	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
@@ -138,10 +105,11 @@ func _physics_process(delta: float) -> void:
 
 
 func _update_visual(delta: float) -> void:
-	var target_scale := 0.6 if is_crouching else 1.0
-	_visual.scale.y = lerpf(_visual.scale.y, target_scale, 1.0 - exp(-12.0 * delta))
-	var flash := clampf(1.0 - _since_damage * 4.0, 0.0, 1.0)
-	_body_mat.albedo_color = Color(0.16, 0.3, 0.36).lerp(Color(1, 0.1, 0.1), flash)
+	# La animación usa la velocidad real (tras chocar con paredes), no la pedida.
+	var real := get_real_velocity()
+	var speed := Vector2(real.x, real.z).length()
+	_visual.update_pose(delta, speed, is_crouching)
+	_visual.set_flash(1.0 - _since_damage * 4.0)
 
 
 ## Punto al que apuntan los rayos de visión de los enemigos.
@@ -192,6 +160,6 @@ func take_damage(amount: float) -> void:
 	if health <= 0.0:
 		health = 0.0
 		is_dead = true
-		_visual.rotation_degrees.x = -90.0
-		_visual.position.y = 0.3
+		_visual.set_flash(1.0)
+		_visual.set_down(true)
 		died.emit()

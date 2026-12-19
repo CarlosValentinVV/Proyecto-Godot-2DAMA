@@ -30,6 +30,10 @@ func _process(_delta: float) -> bool:
 			_check(main.keycard_node != null, "la tarjeta está en el nivel")
 			_check(main.level.is_walkable(main.level.world_to_cell(main.player.global_position)), "el jugador aparece en suelo transitable")
 			_check(main.level.find_path(main.player.global_position, main.level.keycard_position).size() > 0, "hay camino hasta la tarjeta")
+			print("[smoke] Modelos")
+			_check(main.player._visual.style == 0 and main.player._visual.scarf_tails != null, "el jugador usa el modelo de agente")
+			_check(main.guards[0]._visual.muzzle != null, "los guardias llevan fusil con boca de cañón")
+			_check(main.guards[0]._visual.get_muzzle_position().y > 0.8, "el fusil está a la altura de las manos")
 			print("[smoke] Neutralización por la espalda")
 			var g = main.guards[5]
 			main.player.global_position = g.global_position - g.forward() * 1.2
