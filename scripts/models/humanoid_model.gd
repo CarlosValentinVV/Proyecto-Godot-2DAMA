@@ -88,7 +88,7 @@ func _build_skeleton() -> void:
 	hips = Kit.joint(self, "Hips", Vector3(0, HIP_HEIGHT, 0))
 	Kit.box(hips, Vector3(0.3, 0.17, 0.2), _suit_mat)
 
-	for side in [-1.0, 1.0]:
+	for side: float in [-1.0, 1.0]:
 		var hip := Kit.joint(hips, "HipL" if side < 0.0 else "HipR", Vector3(0.1 * side, -0.03, 0))
 		Kit.capsule(hip, 0.082, THIGH + 0.08, _suit_mat, Vector3(0, -THIGH * 0.5, 0))
 		var knee := Kit.joint(hip, "Knee", Vector3(0, -THIGH, 0))
@@ -108,7 +108,7 @@ func _build_skeleton() -> void:
 
 	head = Kit.joint(spine, "Head", Vector3(0, 0.58, 0))
 
-	for side in [-1.0, 1.0]:
+	for side: float in [-1.0, 1.0]:
 		var shoulder := Kit.joint(spine, "ShoulderL" if side < 0.0 else "ShoulderR", Vector3(SHOULDER_X * side, SHOULDER_Y, 0))
 		Kit.sphere(shoulder, 0.075, _suit_mat)
 		Kit.capsule(shoulder, 0.055, UPPER_ARM + 0.06, _suit_mat, Vector3(0, -UPPER_ARM * 0.5, 0))
@@ -133,7 +133,7 @@ func _dress_agent() -> void:
 	Kit.sphere(head, 0.12, dark, Vector3(0, 0.15, 0.015), Vector3(0.92, 0.75, 1.0))
 	Kit.box(head, Vector3(0.22, 0.03, 0.2), strap, Vector3(0, 0.17, 0))
 	Kit.box(head, Vector3(0.13, 0.05, 0.05), dark, Vector3(0, 0.2, -0.1))
-	for sx in [-0.035, 0.035]:
+	for sx: float in [-0.035, 0.035]:
 		Kit.cylinder(head, 0.018, 0.04, lens, Vector3(sx, 0.2, -0.13), true)
 
 	# Paneles claros del traje (lectura de la silueta desde arriba).
@@ -148,7 +148,7 @@ func _dress_agent() -> void:
 
 	# Cinturón con bolsas, mochila plana y arneses.
 	Kit.box(hips, Vector3(0.33, 0.05, 0.22), strap, Vector3(0, 0.06, 0))
-	for sx in [-0.12, 0.0, 0.12]:
+	for sx: float in [-0.12, 0.0, 0.12]:
 		Kit.box(hips, Vector3(0.07, 0.07, 0.05), strap, Vector3(sx, 0.04, 0.12))
 	Kit.box(spine, Vector3(0.26, 0.3, 0.08), dark, Vector3(0, 0.3, 0.15))
 	Kit.box(spine, Vector3(0.04, 0.42, 0.24), strap, Vector3(-0.1, 0.3, 0), Vector3(0, 0, 12))
@@ -179,7 +179,7 @@ func _dress_guard() -> void:
 
 	# Chaleco táctico con portacargadores y radio con antena a la espalda.
 	Kit.box(spine, Vector3(0.43, 0.36, 0.27), vest, Vector3(0, 0.32, 0))
-	for sx in [-0.11, 0.0, 0.11]:
+	for sx: float in [-0.11, 0.0, 0.11]:
 		Kit.box(spine, Vector3(0.09, 0.12, 0.05), pouch, Vector3(sx, 0.24, -0.15))
 	Kit.box(spine, Vector3(0.12, 0.16, 0.07), pouch, Vector3(0.08, 0.3, 0.16))
 	Kit.cylinder(spine, 0.006, 0.4, strap, Vector3(0.12, 0.55, 0.17))

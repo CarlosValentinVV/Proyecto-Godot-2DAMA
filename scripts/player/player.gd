@@ -270,7 +270,7 @@ func _enter_wall_press(n: Vector3) -> void:
 	var t := Vector3(-n.z, 0.0, n.x)
 	wall_side = 0.0
 	var best := INF
-	for s in [1.0, -1.0]:
+	for s: float in [1.0, -1.0]:
 		var c = game.level.find_wall_corner(global_position, n, s, 6.0)
 		if c != null:
 			var dist := absf((c - global_position).dot(t))
@@ -449,7 +449,7 @@ func is_low_profile() -> bool:
 func is_near_wall() -> bool:
 	var space := get_world_3d().direct_space_state
 	var origin := global_position + Vector3(0, 1.0, 0)
-	for d in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT]:
+	for d: Vector3 in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT]:
 		var q := PhysicsRayQueryParameters3D.create(origin, origin + d * 1.1, 1)
 		if not space.intersect_ray(q).is_empty():
 			return true

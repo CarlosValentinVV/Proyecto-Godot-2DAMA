@@ -108,7 +108,7 @@ func _wall_view() -> Array:
 	var n: Vector3 = target.wall_normal
 	var t := Vector3(-n.z, 0.0, n.x)
 	var preferred: float = target.wall_side if target.wall_side != 0.0 else 1.0
-	for s in [preferred, -preferred]:
+	for s: float in [preferred, -preferred]:
 		var c = game.level.find_wall_corner(p, n, s, CORNER_RANGE)
 		if c != null:
 			corner_active = true

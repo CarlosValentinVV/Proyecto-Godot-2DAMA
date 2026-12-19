@@ -110,6 +110,9 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
   posición) y Windows denegaba su ejecución. El código se revisó a mano con cuidado
   (sintaxis de Godot 4, tipado), pero **lo primero que debe hacer la siguiente sesión es
   ejecutar el proyecto y el test de humo** y corregir cualquier error que aparezca.
+- El usuario sí ejecuta el proyecto en su equipo: en la sesión 5 reportó un error de
+  análisis en `game_camera.gd` (inferencia de tipo con una variable de bucle sin tipo),
+  ya corregido. Pedirle la salida de la consola tras cada cambio.
 - El mapa sí se validó con un script Python (dimensiones, accesibilidad de la tarjeta,
   la extracción solo es accesible con la puerta abierta, waypoints en suelo libre).
 
@@ -154,6 +157,9 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
   (los conos y el radar) y convierte la primera persona en una herramienta para observar.
 - **Variables `game` sin tipo**: los scripts acceden a miembros propios de otros scripts
   (`game.level.find_path`). Tipar como `Node` provocaría errores de compilación en GDScript.
+  Ojo: como contrapartida, NO se puede usar `:=` con valores que vengan de variables sin
+  tipo (error "Cannot infer the type"). Usar tipo explícito (`var x: Vector3 = ...`) y
+  tipar las variables de bucle sobre listas literales (`for s: float in [1.0, -1.0]:`).
   Se evitan `class_name` para no depender de la caché global de clases del editor; las
   dependencias usan `preload`.
 - **Modelos por código y no importados (.glb)**: no hay herramientas de modelado ni red en
