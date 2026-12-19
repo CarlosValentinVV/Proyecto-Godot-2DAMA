@@ -220,6 +220,34 @@ func try_takedown() -> void:
 	show_message("Acércate a un guardia por la espalda para neutralizarlo", 1.5)
 
 
+## Onda de ruido: un anillo en el suelo que se expande hasta `radius` y se desvanece.
+## Muestra al jugador exactamente hasta dónde se ha oído un sonido.
+func spawn_noise_ring(pos: Vector3, radius: float) -> void:
+	if radius <= 0.0:
+		return
+	var mi := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.94
+	torus.outer_radius = 1.0
+	torus.rings = 32
+	torus.ring_segments = 4
+	mi.mesh = torus
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(1.0, 1.0, 1.0, 0.35 if radius < 5.0 else 0.55)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	mi.global_position = Vector3(pos.x, 0.08, pos.z)
+	mi.scale = Vector3(0.2, 0.02, 0.2)
+	var tw := mi.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3(radius, 0.02, radius), 0.45).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(m, "albedo_color:a", 0.0, 0.45).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(mi.queue_free)
+
+
 ## Trazo breve de un disparo (caja fina emisiva que desaparece enseguida).
 func spawn_tracer(from: Vector3, to: Vector3) -> void:
 	var length := from.distance_to(to)

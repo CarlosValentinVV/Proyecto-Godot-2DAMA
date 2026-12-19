@@ -34,6 +34,23 @@ func _process(_delta: float) -> bool:
 			_check(main.player._visual.style == 0 and main.player._visual.scarf_tails != null, "el jugador usa el modelo de agente")
 			_check(main.guards[0]._visual.muzzle != null, "los guardias llevan fusil con boca de cañón")
 			_check(main.guards[0]._visual.get_muzzle_position().y > 0.8, "el fusil está a la altura de las manos")
+			print("[smoke] Posturas y pasos")
+			var pl = main.player
+			var g2 = main.guards[2]
+			pl._set_stance(1)  # agachado
+			pl.global_position = g2.global_position - g2.forward() * 2.0
+			pl._footstep()
+			_check(g2.state == 0, "un paso agachado no alerta a un guardia a 2 m")
+			pl._set_stance(0)  # de pie
+			var g3 = main.guards[3]
+			pl.global_position = g3.global_position - g3.forward() * 2.5
+			pl._footstep()
+			_check(g3.state == 1, "un paso de pie hace que un guardia a 2.5 m investigue")
+			pl._set_stance(2)  # tumbado
+			_check(pl.is_prone and pl.get_target_point().y - pl.global_position.y < 0.3, "tumbado, el punto de visión baja a 0.25 m")
+			_check(pl.get_step_noise_radius() == 0.0, "arrastrarse es silencioso")
+			pl._set_stance(0)
+			_check(not pl.is_prone and not pl.is_crouching, "se puede volver a ponerse de pie")
 			print("[smoke] Neutralización por la espalda")
 			var g = main.guards[5]
 			main.player.global_position = g.global_position - g.forward() * 1.2
