@@ -1,6 +1,6 @@
 # AGENTS.md — Nota de traspaso para la siguiente IA
 
-Última actualización: 2026-12-19 (sesión 1: implementación completa del prototipo).
+Última actualización: 2026-12-19 (sesión 2: modelos de personajes y armas).
 
 ## 1. Descripción general y objetivos
 **"Operación Sombra Silenciosa"** es un prototipo **original** de sigilo en 3D con cámara
@@ -8,7 +8,8 @@ cenital (top-down), inspirado en la *jugabilidad* de los clásicos de infiltraci
 conos de visión, detección gradual, fases de alerta/evasión, agacharse tras coberturas,
 ruido y distracciones. No usa nombres, personajes, música ni recursos de terceros.
 
-- Protagonista: agente "Grulla" (cápsula azul petróleo con pañuelo naranja).
+- Protagonista: agente "Grulla" (traje de infiltración azul petróleo, pañuelo naranja
+  con colas al viento, gafas de visión nocturna, pistola en el muslo y cuchillo al pecho).
 - Nivel único: **Depósito Kestrel**, una base nocturna ficticia.
 - Misión: (1) robar la tarjeta de acceso de la oficina NO → (2) abrir la puerta de
   seguridad del pasillo E → (3) llegar a la zona de extracción sin alerta activa.
@@ -30,6 +31,7 @@ ruido y distracciones. No usa nombres, personajes, música ni recursos de tercer
 ```
 project.godot                 Configuración (escena principal, 1280x720, Jolt, GL Compat.)
 scenes/main.tscn              Único nodo raíz -> scripts/main.gd
+scenes/model_gallery.tscn     Galería para revisar modelos -> scripts/tools/model_gallery.gd
 scripts/
   main.gd                     "game": crea todo, objetivos, victoria/derrota, rango, trazadoras
   level/level_data.gd         MAPA ASCII, rutas de guardias, cámaras y focos  <- editar aquí el nivel
@@ -44,6 +46,10 @@ scripts/
   camera/top_down_camera.gd   Cámara cenital con seguimiento suave y zoom
   ui/hud.gd                   HUD completo, pausa, pantalla final
   ui/radar.gd                 Radar/minimapa (se bloquea durante alerta y evasión)
+  models/model_kit.gd         Primitivas (caja, esfera, cápsula, cilindro, articulación) + caché de materiales
+  models/weapon_models.gd     Fusil K-7, pistola S-9 silenciada, cuchillo, funda y vaina
+  models/humanoid_model.gd    Humanoide articulado (AGENT/GUARD), animación procedural, IK de brazos
+  tools/model_gallery.gd      Escena de galería con cámara orbital
 tests/smoke_test.gd           Test headless (carga, neutralización, detección)
 ```
 
@@ -57,9 +63,18 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
   estados PATRULLA/SOSPECHA(?)/ALERTA(!)/BÚSQUEDA/KO, disparos, descubren cuerpos.
 - 2 cámaras de seguridad con barrido.
 - Fases globales con temporizadores, HUD, radar, mensajes, pausa, reinicio, estadísticas.
+- **Modelos (sesión 2)**: personajes humanoides low-poly hechos con primitivas (~35 piezas
+  cada uno) sobre un esqueleto de articulaciones `Node3D`:
+  - Animación procedural: ciclo de paso según la velocidad real, pose agachada con los pies
+    en el suelo, inclinación al correr, colas del pañuelo que ondean.
+  - El guardia sujeta el fusil con IK analítica de dos huesos (`_solve_arm`); en ALERTA
+    pasa de la pose baja a fusil al hombro. KO / muerte = pose tumbada (`set_down`).
+  - Armas con diseño original y nodo `Muzzle`; las trazadoras salen de la boca del cañón.
+  - Las colisiones y la lógica de visión NO cambian: siguen usando las cápsulas y los
+    puntos objetivo de `player.get_target_point()`; los modelos son solo visuales.
 
 **Sin verificar en ejecución (IMPORTANTE)**
-- En la sesión 1 **no se pudo ejecutar Godot**: el archivo
+- En las sesiones 1 y 2 **no se pudo ejecutar Godot**: el archivo
   `C:\Users\Carlos\Desktop\Godot_v4.7.2-stable_win64.exe` pesaba 1 byte (marcador de
   posición) y Windows denegaba su ejecución. El código se revisó a mano con cuidado
   (sintaxis de Godot 4, tipado), pero **lo primero que debe hacer la siguiente sesión es
@@ -97,6 +112,14 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
   (`game.level.find_path`). Tipar como `Node` provocaría errores de compilación en GDScript.
   Se evitan `class_name` para no depender de la caché global de clases del editor; las
   dependencias usan `preload`.
+- **Modelos por código y no importados (.glb)**: no hay herramientas de modelado ni red en
+  el entorno, y así los modelos son editables como texto y coherentes con el resto del
+  proyecto. Convención: delante = -Z, derecha = +X, origen en los pies, metros.
+  Para sustituirlos por modelos reales basta con que el nuevo nodo ofrezca la misma API:
+  `update_pose(delta, speed, crouching, aiming)`, `set_down(bool)`, `set_flash(float)`,
+  `get_muzzle_position()`.
+- **Materiales cacheados** en `model_kit.gd` (compartidos entre personajes), salvo el del
+  traje, que es único por instancia para poder hacer el destello rojo de daño.
 
 ## 6. Cómo ejecutar, compilar y probar
 - **Editor**: abrir Godot 4.7, *Importar* `project.godot`, pulsar F5 (o ▶).
@@ -105,6 +128,7 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
   godot --path .                                   # jugar
   godot --headless --path . --import               # reimportar/crear caché .godot
   godot --headless --path . --fixed-fps 60 -s res://tests/smoke_test.gd   # test de humo
+  godot --path . res://scenes/model_gallery.tscn   # galería de modelos (flechas giran, rueda zoom)
   ```
   El test imprime `OK`/`FAIL` por comprobación y sale con código 0/1.
 - **Validar el mapa** tras editarlo: comprobar que todas las filas de `MAP` tienen la
@@ -122,6 +146,11 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
    camino tras 1 s atascados (`_check_stuck`).
 5. Los conos se recalculan cada frame con ~19 rayos por enemigo; si se añaden muchos
    enemigos, actualizar cada 2-3 frames.
+6. Revisar en la galería que las manos del guardia encajan con el fusil (constantes
+   `RIFLE_LOW` / `RIFLE_AIM` y los polos de `_solve_arm` en `humanoid_model.gd`) y que la
+   funda y la vaina del agente quedan bien colocadas.
+7. Cada personaje tiene ~35 `MeshInstance3D`; si el rendimiento sufre, fusionar piezas
+   estáticas con `SurfaceTool` o usar `MultiMesh`.
 
 ## 8. Flujo de trabajo con Git
 - Rama `main` estable; cada funcionalidad en `feature/<nombre>` fusionada con
