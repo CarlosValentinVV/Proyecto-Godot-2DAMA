@@ -1,0 +1,299 @@
+extends Node3D
+## Modelo humanoide low-poly articulado con animación procedural.
+##
+## Jerarquía de articulaciones (todas Node3D, las piezas cuelgan hacia -Y;
+## L/R = izquierda/derecha, el lado derecho es +X porque el personaje mira a -Z):
+##   Hips ─┬─ HipL ─ Knee ─ Ankle          (piernas)
+##         ├─ HipR ─ Knee ─ Ankle
+##         └─ Spine ─┬─ Head
+##                   ├─ ShoulderL ─ Elbow ─ Hand
+##                   ├─ ShoulderR ─ Elbow ─ Hand
+##                   └─ (arma del guardia)
+##
+## Dos estilos originales:
+##   AGENT  traje de infiltración azul petróleo, pañuelo naranja con colas al viento,
+##          gafas de visión nocturna, pistola en el muslo y cuchillo en el pecho.
+##   GUARD  uniforme oliva, chaleco táctico, casco, pasamontañas con visor y fusil.
+##          Sus brazos sujetan el fusil mediante IK de dos huesos.
+##
+## Uso: model.update_pose(delta, velocidad_horizontal, agachado, apuntando)
+##      model.set_down(true)  -> tumbado (inconsciente / abatido)
+
+const Kit = preload("res://scripts/models/model_kit.gd")
+const Weapons = preload("res://scripts/models/weapon_models.gd")
+
+enum Style { AGENT, GUARD }
+
+const HIP_HEIGHT := 0.92
+const THIGH := 0.44
+const SHIN := 0.42
+const UPPER_ARM := 0.29
+const FOREARM := 0.27
+const SHOULDER_X := 0.21
+const SHOULDER_Y := 0.45
+const CROUCH_DROP := 0.32
+
+# Poses del fusil respecto a la columna: [posición, rotación en grados]
+const RIFLE_LOW := [Vector3(0.08, 0.27, -0.2), Vector3(-30, 15, 0)]
+const RIFLE_AIM := [Vector3(0.1, 0.45, -0.16), Vector3(0, 3, 0)]
+
+var style: int = Style.GUARD
+var hips: Node3D
+var spine: Node3D
+var head: Node3D
+var shoulders: Array[Node3D] = []  # [izquierdo, derecho]
+var elbows: Array[Node3D] = []
+var hip_joints: Array[Node3D] = []
+var knees: Array[Node3D] = []
+var ankles: Array[Node3D] = []
+var weapon: Node3D
+var muzzle: Node3D
+var scarf_tails: Node3D
+
+var _suit_mat: StandardMaterial3D  # único por instancia para poder hacer el destello de daño
+var _suit_color := Color.WHITE
+var _phase := 0.0
+var _amp := 0.0
+var _crouch := 0.0
+var _aim := 0.0
+var _time := 0.0
+var _down := false
+
+
+func _init(p_style: int = Style.GUARD) -> void:
+	style = p_style
+	name = "Agent" if style == Style.AGENT else "GuardModel"
+	_suit_color = Color(0.13, 0.27, 0.32) if style == Style.AGENT else Color(0.36, 0.4, 0.27)
+	_suit_mat = StandardMaterial3D.new()
+	_suit_mat.albedo_color = _suit_color
+	_suit_mat.roughness = 0.8
+	_build_skeleton()
+	if style == Style.AGENT:
+		_dress_agent()
+	else:
+		_dress_guard()
+
+
+# --- Esqueleto y cuerpo base -----------------------------------------------
+
+func _build_skeleton() -> void:
+	var boots := Kit.mat(Color(0.07, 0.07, 0.07), 0.7)
+	var gloves := Kit.mat(Color(0.08, 0.08, 0.09), 0.8)
+	var pads := Kit.mat(Color(0.1, 0.11, 0.12) if style == Style.AGENT else Color(0.22, 0.22, 0.18), 0.7)
+
+	hips = Kit.joint(self, "Hips", Vector3(0, HIP_HEIGHT, 0))
+	Kit.box(hips, Vector3(0.3, 0.17, 0.2), _suit_mat)
+
+	for side in [-1.0, 1.0]:
+		var hip := Kit.joint(hips, "HipL" if side < 0.0 else "HipR", Vector3(0.1 * side, -0.03, 0))
+		Kit.capsule(hip, 0.082, THIGH + 0.08, _suit_mat, Vector3(0, -THIGH * 0.5, 0))
+		var knee := Kit.joint(hip, "Knee", Vector3(0, -THIGH, 0))
+		Kit.capsule(knee, 0.068, SHIN + 0.06, _suit_mat, Vector3(0, -SHIN * 0.5, 0))
+		Kit.box(knee, Vector3(0.11, 0.1, 0.05), pads, Vector3(0, -0.02, -0.065))  # rodillera
+		var ankle := Kit.joint(knee, "Ankle", Vector3(0, -SHIN, 0))
+		Kit.box(ankle, Vector3(0.12, 0.13, 0.13), boots, Vector3(0, 0.03, 0.0))  # caña de la bota
+		Kit.box(ankle, Vector3(0.12, 0.08, 0.27), boots, Vector3(0, -0.005, -0.06))  # pie
+		hip_joints.append(hip)
+		knees.append(knee)
+		ankles.append(ankle)
+
+	spine = Kit.joint(hips, "Spine", Vector3(0, 0.07, 0))
+	Kit.box(spine, Vector3(0.33, 0.3, 0.2), _suit_mat, Vector3(0, 0.15, 0))  # abdomen
+	Kit.box(spine, Vector3(0.4, 0.22, 0.23), _suit_mat, Vector3(0, 0.38, 0))  # pecho
+	Kit.cylinder(spine, 0.05, 0.1, _suit_mat, Vector3(0, 0.53, 0))  # cuello
+
+	head = Kit.joint(spine, "Head", Vector3(0, 0.58, 0))
+
+	for side in [-1.0, 1.0]:
+		var shoulder := Kit.joint(spine, "ShoulderL" if side < 0.0 else "ShoulderR", Vector3(SHOULDER_X * side, SHOULDER_Y, 0))
+		Kit.sphere(shoulder, 0.075, _suit_mat)
+		Kit.capsule(shoulder, 0.055, UPPER_ARM + 0.06, _suit_mat, Vector3(0, -UPPER_ARM * 0.5, 0))
+		var elbow := Kit.joint(shoulder, "Elbow", Vector3(0, -UPPER_ARM, 0))
+		Kit.capsule(elbow, 0.05, FOREARM + 0.04, _suit_mat, Vector3(0, -FOREARM * 0.5, 0))
+		var hand := Kit.joint(elbow, "Hand", Vector3(0, -FOREARM, 0))
+		Kit.box(hand, Vector3(0.075, 0.095, 0.055), gloves, Vector3(0, -0.04, 0))
+		shoulders.append(shoulder)
+		elbows.append(elbow)
+
+
+func _dress_agent() -> void:
+	var skin := Kit.mat(Color(0.78, 0.6, 0.47), 0.7)
+	var dark := Kit.mat(Color(0.07, 0.09, 0.1), 0.8)
+	var panel := Kit.mat(Color(0.2, 0.36, 0.42), 0.7)
+	var strap := Kit.mat(Color(0.12, 0.12, 0.1), 0.9)
+	var orange := Kit.mat(Color(1.0, 0.48, 0.1), 0.8, 0.0, 0.35)
+	var lens := Kit.mat(Color(0.3, 1.0, 0.45), 0.2, 0.0, 2.0)
+
+	# Cabeza: rostro, pelo corto y gafas de visión nocturna levantadas sobre la frente.
+	Kit.sphere(head, 0.115, skin, Vector3(0, 0.11, 0), Vector3(0.9, 1.05, 1.0))
+	Kit.sphere(head, 0.12, dark, Vector3(0, 0.15, 0.015), Vector3(0.92, 0.75, 1.0))
+	Kit.box(head, Vector3(0.22, 0.03, 0.2), strap, Vector3(0, 0.17, 0))
+	Kit.box(head, Vector3(0.13, 0.05, 0.05), dark, Vector3(0, 0.2, -0.1))
+	for sx in [-0.035, 0.035]:
+		Kit.cylinder(head, 0.018, 0.04, lens, Vector3(sx, 0.2, -0.13), true)
+
+	# Paneles claros del traje (lectura de la silueta desde arriba).
+	Kit.box(spine, Vector3(0.12, 0.2, 0.01), panel, Vector3(0, 0.38, -0.12))
+	Kit.box(spine, Vector3(0.36, 0.04, 0.24), panel, Vector3(0, 0.27, 0))
+
+	# Pañuelo naranja al cuello con dos colas que ondean al moverse.
+	Kit.box(spine, Vector3(0.2, 0.07, 0.17), orange, Vector3(0, 0.51, 0))
+	scarf_tails = Kit.joint(spine, "ScarfTails", Vector3(0, 0.5, 0.09))
+	Kit.box(scarf_tails, Vector3(0.05, 0.36, 0.015), orange, Vector3(-0.03, -0.17, 0), Vector3(0, 0, 6))
+	Kit.box(scarf_tails, Vector3(0.05, 0.3, 0.015), orange, Vector3(0.04, -0.14, 0.01), Vector3(0, 0, -8))
+
+	# Cinturón con bolsas, mochila plana y arneses.
+	Kit.box(hips, Vector3(0.33, 0.05, 0.22), strap, Vector3(0, 0.06, 0))
+	for sx in [-0.12, 0.0, 0.12]:
+		Kit.box(hips, Vector3(0.07, 0.07, 0.05), strap, Vector3(sx, 0.04, 0.12))
+	Kit.box(spine, Vector3(0.26, 0.3, 0.08), dark, Vector3(0, 0.3, 0.15))
+	Kit.box(spine, Vector3(0.04, 0.42, 0.24), strap, Vector3(-0.1, 0.3, 0), Vector3(0, 0, 12))
+
+	# Armas: cuchillo envainado en el pecho y pistola con silenciador en el muslo derecho.
+	var sheath := Weapons.build_sheathed_knife()
+	sheath.position = Vector3(-0.1, 0.36, -0.13)
+	sheath.rotation_degrees = Vector3(-70, 0, -30)
+	spine.add_child(sheath)
+	var holster := Weapons.build_holstered_pistol()
+	holster.position = Vector3(0.1, -0.12, 0.0)
+	hip_joints[1].add_child(holster)
+
+
+func _dress_guard() -> void:
+	var balaclava := Kit.mat(Color(0.1, 0.1, 0.1), 0.9)
+	var helmet := Kit.mat(Color(0.27, 0.3, 0.2), 0.6)
+	var vest := Kit.mat(Color(0.45, 0.41, 0.3), 0.8)
+	var pouch := Kit.mat(Color(0.38, 0.34, 0.24), 0.85)
+	var visor := Kit.mat(Color(0.95, 0.55, 0.1), 0.2, 0.0, 1.2)
+	var strap := Kit.mat(Color(0.15, 0.15, 0.12), 0.9)
+
+	# Cabeza: pasamontañas, casco con borde y visor brillante (indica dónde mira).
+	Kit.sphere(head, 0.115, balaclava, Vector3(0, 0.11, 0), Vector3(0.9, 1.05, 1.0))
+	Kit.sphere(head, 0.14, helmet, Vector3(0, 0.17, 0.0), Vector3(1.0, 0.72, 1.08))
+	Kit.box(head, Vector3(0.27, 0.025, 0.29), helmet, Vector3(0, 0.12, 0.0))
+	Kit.box(head, Vector3(0.16, 0.035, 0.03), visor, Vector3(0, 0.12, -0.11))
+
+	# Chaleco táctico con portacargadores y radio con antena a la espalda.
+	Kit.box(spine, Vector3(0.43, 0.36, 0.27), vest, Vector3(0, 0.32, 0))
+	for sx in [-0.11, 0.0, 0.11]:
+		Kit.box(spine, Vector3(0.09, 0.12, 0.05), pouch, Vector3(sx, 0.24, -0.15))
+	Kit.box(spine, Vector3(0.12, 0.16, 0.07), pouch, Vector3(0.08, 0.3, 0.16))
+	Kit.cylinder(spine, 0.006, 0.4, strap, Vector3(0.12, 0.55, 0.17))
+	Kit.box(hips, Vector3(0.33, 0.05, 0.22), strap, Vector3(0, 0.06, 0))
+
+	# Fusil sujeto con ambas manos.
+	weapon = Weapons.build_rifle()
+	spine.add_child(weapon)
+	muzzle = weapon.get_node("Muzzle")
+	_apply_rifle_pose(0.0)
+
+
+# --- Animación -------------------------------------------------------------
+
+## Actualiza la pose. speed en m/s; aiming solo afecta al guardia (fusil al hombro).
+func update_pose(delta: float, speed: float, crouching: bool, aiming := false) -> void:
+	_time += delta
+	if _down:
+		return
+	var stride := 1.0 if crouching else 1.6  # metros por ciclo de paso
+	_phase = fmod(_phase + speed * delta * TAU / stride, TAU)
+	var target_amp := clampf(speed / 4.0, 0.0, 1.3)
+	_amp = lerpf(_amp, target_amp, 1.0 - exp(-10.0 * delta))
+	_crouch = lerpf(_crouch, 1.0 if crouching else 0.0, 1.0 - exp(-12.0 * delta))
+	_aim = lerpf(_aim, 1.0 if aiming else 0.0, 1.0 - exp(-10.0 * delta))
+
+	var swing := sin(_phase) * 0.55 * _amp * (1.0 - 0.45 * _crouch)
+	# Piernas: balanceo opuesto, rodilla flexionada al avanzar la pierna.
+	for i in 2:
+		var s := swing if i == 0 else -swing
+		var leg_phase := _phase if i == 0 else _phase + PI
+		var hip_x := s + 1.0 * _crouch
+		var knee_x := -0.9 * _amp * maxf(0.0, cos(leg_phase)) - 1.7 * _crouch - 0.05
+		hip_joints[i].rotation = Vector3(hip_x, 0, 0)
+		knees[i].rotation = Vector3(knee_x, 0, 0)
+		ankles[i].rotation = Vector3(-(hip_x + knee_x) * 0.85, 0, 0)
+
+	var bob := absf(sin(_phase)) * 0.035 * _amp
+	hips.position.y = HIP_HEIGHT - CROUCH_DROP * _crouch + bob - 0.03 * _amp
+	hips.rotation.y = swing * 0.25
+	spine.rotation = Vector3(-0.38 * _crouch - 0.1 * clampf(_amp - 1.0, 0.0, 1.0) * 2.0, -swing * 0.35, 0)
+	head.rotation = Vector3(0.3 * _crouch, swing * 0.2, 0)
+
+	if style == Style.GUARD:
+		_apply_rifle_pose(_aim)
+		_solve_arm(shoulders[1], elbows[1], weapon.transform * Vector3(0, 0.0, 0.03), Vector3(0.7, -0.6, 0.4))
+		_solve_arm(shoulders[0], elbows[0], weapon.transform * Vector3(0, 0.03, -0.27), Vector3(-0.8, -0.6, 0.1))
+	else:
+		# Brazos del agente: balanceo opuesto a las piernas; agachado, brazos adelantados.
+		for i in 2:
+			var side := -1.0 if i == 0 else 1.0
+			var arm_swing := -swing if i == 0 else swing
+			shoulders[i].rotation = Vector3(arm_swing * 0.9 + 0.45 * _crouch, 0, 0.1 * side)
+			elbows[i].rotation = Vector3(0.25 + 0.45 * _amp + 0.6 * _crouch, 0, 0)
+		if scarf_tails:
+			var flutter := sin(_time * 11.0) * 0.12 * minf(_amp, 1.0)
+			scarf_tails.rotation = Vector3(-(0.15 + 0.6 * minf(_amp, 1.3)) + flutter, 0, flutter * 0.5)
+
+
+func _apply_rifle_pose(t: float) -> void:
+	if weapon == null:
+		return
+	weapon.position = (RIFLE_LOW[0] as Vector3).lerp(RIFLE_AIM[0], t)
+	weapon.rotation_degrees = (RIFLE_LOW[1] as Vector3).lerp(RIFLE_AIM[1], t)
+
+
+## IK analítica de dos huesos: orienta hombro y codo para que la muñeca llegue a
+## `target` (en el espacio de la columna). `pole` indica hacia dónde apunta el codo.
+func _solve_arm(shoulder: Node3D, elbow: Node3D, target: Vector3, pole: Vector3) -> void:
+	var d := target - shoulder.position
+	var dist := clampf(d.length(), 0.05, UPPER_ARM + FOREARM - 0.002)
+	var dn := d.normalized()
+	var p_perp := pole - dn * pole.dot(dn)
+	if p_perp.length_squared() < 0.000001:
+		p_perp = Vector3.UP.cross(dn)
+	p_perp = p_perp.normalized()
+	var cos_a := clampf((UPPER_ARM * UPPER_ARM + dist * dist - FOREARM * FOREARM) / (2.0 * UPPER_ARM * dist), -1.0, 1.0)
+	var a := acos(cos_a)
+	var upper_dir := dn * cos(a) + p_perp * sin(a)
+	var x_axis := dn.cross(p_perp).normalized()
+	var y_axis := -upper_dir
+	shoulder.basis = Basis(x_axis, y_axis, x_axis.cross(y_axis))
+	var elbow_pos := shoulder.position + upper_dir * UPPER_ARM
+	var fore_dir := (shoulder.position + dn * dist - elbow_pos).normalized()
+	var f_local := shoulder.basis.inverse() * fore_dir
+	elbow.rotation = Vector3(atan2(-f_local.z, -f_local.y), 0, 0)
+
+
+## Tumba al personaje boca arriba (inconsciente o abatido) o lo levanta.
+func set_down(value: bool) -> void:
+	_down = value
+	if value:
+		rotation.x = PI * 0.5
+		position.y = 0.14
+		for i in 2:
+			var side := -1.0 if i == 0 else 1.0
+			shoulders[i].rotation = Vector3(0.2, 0, 1.1 * side)
+			elbows[i].rotation = Vector3(0.4, 0, 0)
+			hip_joints[i].rotation = Vector3(0.1, 0, 0.12 * side)
+			knees[i].rotation = Vector3(-0.15, 0, 0)
+			ankles[i].rotation = Vector3.ZERO
+		hips.position.y = HIP_HEIGHT
+		spine.rotation = Vector3.ZERO
+		head.rotation = Vector3(0, 0.6, 0)
+		if weapon:
+			weapon.position = Vector3(0.35, 0.2, -0.1)
+			weapon.rotation_degrees = Vector3(-90, 40, 0)
+	else:
+		rotation.x = 0.0
+		position.y = 0.0
+
+
+## Destello rojo del traje al recibir daño (0 = normal, 1 = rojo).
+func set_flash(amount: float) -> void:
+	_suit_mat.albedo_color = _suit_color.lerp(Color(1.0, 0.1, 0.1), clampf(amount, 0.0, 1.0))
+
+
+func get_muzzle_position() -> Vector3:
+	if muzzle:
+		return muzzle.global_position
+	return global_position + Vector3(0, 1.2, 0)
