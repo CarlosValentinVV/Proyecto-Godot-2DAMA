@@ -10,6 +10,7 @@ const ACTIONS := {
 	"move_right": [KEY_D, KEY_RIGHT],
 	"run": [KEY_SHIFT],
 	"crouch": [KEY_C, KEY_CTRL],
+	"prone": [KEY_Z],
 	"knock": [KEY_Q],
 	"takedown": [KEY_E, KEY_SPACE],
 	"restart": [KEY_R],

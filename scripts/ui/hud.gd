@@ -6,8 +6,8 @@ extends CanvasLayer
 const Radar = preload("res://scripts/ui/radar.gd")
 
 const CONTROLS_TEXT := """WASD / Flechas — moverse
-Shift — correr (hace ruido)
-C / Ctrl — agacharse
+Shift — correr (pasos más ruidosos)
+C / Ctrl — agacharse · Z — tumbarse
 Q — golpear pared (atrae guardias)
 E / Espacio — neutralizar por la espalda
 Rueda — zoom · Esc/P — pausa
@@ -21,6 +21,7 @@ var _objective: Label
 var _health_bar: ProgressBar
 var _health_fill: StyleBoxFlat
 var _stance: Label
+var _noise: Label
 var _card: Label
 var _message: Label
 var _help: Label
@@ -66,7 +67,7 @@ func _ready() -> void:
 	status.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	status.offset_left = 16
 	status.offset_right = 340
-	status.offset_top = -120
+	status.offset_top = -150
 	status.offset_bottom = -16
 	status.add_child(_label("VIDA", 16, Color(0.7, 1.0, 0.8)))
 	_health_bar = ProgressBar.new()
@@ -82,6 +83,8 @@ func _ready() -> void:
 	status.add_child(_health_bar)
 	_stance = _label("", 18, Color.WHITE)
 	status.add_child(_stance)
+	_noise = _label("", 16, Color.WHITE)
+	status.add_child(_noise)
 	_card = _label("", 16, Color(1.0, 0.9, 0.4))
 	status.add_child(_card)
 
@@ -158,13 +161,26 @@ func _process(delta: float) -> void:
 	_health_fill.bg_color = Color(0.9, 0.25, 0.2).lerp(Color(0.3, 0.9, 0.5), p.health / 100.0)
 
 	var stance := "DE PIE"
-	if p.is_crouching:
+	if p.is_prone:
+		stance = "TUMBADO"
+	elif p.is_crouching:
 		stance = "AGACHADO"
 	elif p.is_running:
-		stance = "CORRIENDO (ruidoso)"
+		stance = "CORRIENDO"
 	if game.level.is_shadow(p.global_position):
 		stance += " · EN SOMBRA"
 	_stance.text = stance
+	# Indicador de ruido de los pasos: lo que oiría un guardia cercano.
+	var noise: float = p.get_step_noise_radius()
+	if not p.is_moving or noise <= 0.0:
+		_noise.text = "Pasos: silenciosos"
+		_noise.add_theme_color_override("font_color", Color(0.6, 0.9, 0.7))
+	elif noise < 5.0:
+		_noise.text = "Pasos: audibles (%.1f m)" % noise
+		_noise.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+	else:
+		_noise.text = "Pasos: RUIDOSOS (%.1f m)" % noise
+		_noise.add_theme_color_override("font_color", Color(1.0, 0.45, 0.3))
 	_card.text = "Tarjeta de acceso: OBTENIDA" if p.has_keycard else "Tarjeta de acceso: —"
 
 	_objective.text = game.objective_text()

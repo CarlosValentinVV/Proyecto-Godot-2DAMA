@@ -1,6 +1,6 @@
 # AGENTS.md — Nota de traspaso para la siguiente IA
 
-Última actualización: 2026-12-19 (sesión 2: modelos de personajes y armas).
+Última actualización: 2026-12-19 (sesión 3: posturas agachado/tumbado y ruido de pasos).
 
 ## 1. Descripción general y objetivos
 **"Operación Sombra Silenciosa"** es un prototipo **original** de sigilo en 3D con cámara
@@ -36,7 +36,7 @@ scripts/
   main.gd                     "game": crea todo, objetivos, victoria/derrota, rango, trazadoras
   level/level_data.gd         MAPA ASCII, rutas de guardias, cámaras y focos  <- editar aquí el nivel
   level/level_builder.gd      Genera geometría + utilidades de rejilla + A* + puerta
-  player/player.gd            Movimiento, agacharse, correr (ruido), golpe en pared, vida
+  player/player.gd            Posturas (de pie/agachado/tumbado), pasos con ruido, golpe en pared, vida
   enemies/guard.gd            IA del guardia (máquina de estados + detección)
   enemies/vision_cone.gd      Cono de visión en el suelo recortado por muros (lo usa el radar)
   enemies/security_camera.gd  Cámara de barrido que da la alarma
@@ -57,8 +57,23 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
 **Terminado**
 - Nivel 30x22 celdas (2 m/celda): muros, cajas bajas (cobertura), cajas altas, sombras,
   puerta con cerradura, zona de extracción, focos de luz, ambiente nocturno con sombras.
-- Jugador: andar 4 m/s, correr 7 m/s (ruido radio 7 m), agachado 1.9 m/s; Q golpea pared
-  (ruido radio 10 m); E neutraliza por la espalda (KO 25 s); regeneración lenta sin alerta.
+- Jugador con tres posturas (sesión 3):
+  | Postura | Velocidad | Punto de visión | Visibilidad | Ruido por paso |
+  |---|---|---|---|---|
+  | De pie andando | 4 m/s | 1.3 m | x1.0 | radio 3.5 m |
+  | De pie corriendo (Shift) | 7 m/s | 1.3 m | x1.4 | radio 7 m |
+  | Agachado (C/Ctrl) | 1.9 m/s | 0.55 m | x0.45 | silencioso |
+  | Tumbado (Z) | 0.9 m/s | 0.25 m | x0.22 | silencioso |
+  Tumbarse/levantarse tarda 0.45 s (inmóvil). Desde tumbado, C o Z incorporan a agachado.
+  Correr levanta desde agachado; tumbado no se puede correr ni neutralizar.
+  Quieto: visibilidad x0.75; en sombra: x0.35.
+- Pasos: se cuentan por distancia **real** recorrida (contra un muro no hay pasos). Cada
+  paso suena (`step`, `step_run`, `crawl` en `sfx.gd`) y, si su radio > 0, llama a
+  `alert.make_noise`, que hace investigar a los guardias dentro del radio y dibuja una
+  onda en el suelo (`main.spawn_noise_ring`). El HUD indica si tus pasos son silenciosos,
+  audibles o ruidosos.
+- Q golpea pared (ruido radio 10 m); E neutraliza por la espalda (KO 25 s); regeneración
+  lenta sin alerta.
 - 6 guardias con patrulla A*, cono 100°/13 m (18 m en alerta), medidor de detección,
   estados PATRULLA/SOSPECHA(?)/ALERTA(!)/BÚSQUEDA/KO, disparos, descubren cuerpos.
 - 2 cámaras de seguridad con barrido.
@@ -66,7 +81,10 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
 - **Modelos (sesión 2)**: personajes humanoides low-poly hechos con primitivas (~35 piezas
   cada uno) sobre un esqueleto de articulaciones `Node3D`:
   - Animación procedural: ciclo de paso según la velocidad real, pose agachada con los pies
-    en el suelo, inclinación al correr, colas del pañuelo que ondean.
+    en el suelo, inclinación al correr, colas del pañuelo que ondean, arrastre boca abajo
+    (`_apply_prone_pose`, el modelo gira -90° con la cadera sobre el origen). La zancada
+    coincide con la longitud de paso del jugador para que el sonido vaya con los pies.
+  - Tumbado, la colisión del jugador pasa a ser una cápsula horizontal a lo largo del cuerpo.
   - El guardia sujeta el fusil con IK analítica de dos huesos (`_solve_arm`); en ALERTA
     pasa de la pose baja a fusil al hombro. KO / muerte = pose tumbada (`set_down`).
   - Armas con diseño original y nodo `Muzzle`; las trazadoras salen de la boca del cañón.
@@ -74,7 +92,7 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
     puntos objetivo de `player.get_target_point()`; los modelos son solo visuales.
 
 **Sin verificar en ejecución (IMPORTANTE)**
-- En las sesiones 1 y 2 **no se pudo ejecutar Godot**: el archivo
+- En las sesiones 1, 2 y 3 **no se pudo ejecutar Godot**: el archivo
   `C:\Users\Carlos\Desktop\Godot_v4.7.2-stable_win64.exe` pesaba 1 byte (marcador de
   posición) y Windows denegaba su ejecución. El código se revisó a mano con cuidado
   (sintaxis de Godot 4, tipado), pero **lo primero que debe hacer la siguiente sesión es
@@ -96,9 +114,15 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
 - **Capas de física**: 1 = mundo alto (muros, cajas altas, puerta), 2 = cobertura baja,
   3 (valor 4) = jugador, 4 (valor 8) = guardias. La visión usa máscara 1|2.
 - **Cobertura por altura real**: el rayo de visión va del ojo del guardia (1.55 m) al
-  pecho del jugador (1.3 m de pie, 0.55 m agachado). Las cajas bajas miden 1 m, así que
+  pecho del jugador (1.3 m de pie, 0.55 m agachado, 0.25 m tumbado). Las cajas bajas miden 1 m, así que
   agachado detrás de ellas no te ven… salvo que el guardia esté muy cerca (el rayo pasa
   por encima). Es emergente y creíble.
+- **Ruido de pasos por distancia y no por tiempo**: así el ritmo de pasos coincide con la
+  animación y no se hace ruido empujando un muro. Agachado y tumbado son silenciosos para
+  la IA (pero suenan bajito para el jugador) y andar de pie ya es arriesgado cerca de un
+  guardia: obliga a elegir postura. Las ondas visibles comunican el radio sin adivinar.
+- **Agachado y tumbado son "perfil bajo"**: un guardia no nota tu presencia a su espalda
+  (`player.is_low_profile()`), lo que permite acercarse para neutralizar agachado.
 - **Detección gradual** (0..1) en lugar de instantánea: da margen para reaccionar.
   Velocidad = base × distancia × postura × movimiento × sombra (ver `guard.gd`,
   `player.get_visibility_factor()`). A 0.3 el guardia sospecha e investiga; a 1.0, alerta.
@@ -134,7 +158,7 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
 - **Validar el mapa** tras editarlo: comprobar que todas las filas de `MAP` tienen la
   misma longitud, que `P`, `K`, `D` y al menos una `X` existen y que los waypoints caen en
   celdas `.`/`s`.
-- Controles: WASD/flechas, Shift correr, C/Ctrl agacharse, Q golpear pared,
+- Controles: WASD/flechas, Shift correr, C/Ctrl agacharse, Z tumbarse, Q golpear pared,
   E/Espacio neutralizar, rueda zoom, Esc/P pausa, R reiniciar, H ayuda.
 
 ## 7. Problemas conocidos y próximos pasos
@@ -151,6 +175,12 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
    funda y la vaina del agente quedan bien colocadas.
 7. Cada personaje tiene ~35 `MeshInstance3D`; si el rendimiento sufre, fusionar piezas
    estáticas con `SurfaceTool` o usar `MultiMesh`.
+8. Ajustar el radio de ruido al andar (3.5 m) si resulta demasiado castigador; los
+   radios y longitudes de paso son constantes al principio de `player.gd`.
+9. El ruido atraviesa muros (solo mira la distancia). Mejora posible: atenuarlo con un
+   rayo o con la distancia de camino A*.
+10. Revisar la transición de pie -> tumbado (rotación alrededor de la cadera) y que la
+    cápsula horizontal no se encaje al girar junto a una pared.
 
 ## 8. Flujo de trabajo con Git
 - Rama `main` estable; cada funcionalidad en `feature/<nombre>` fusionada con

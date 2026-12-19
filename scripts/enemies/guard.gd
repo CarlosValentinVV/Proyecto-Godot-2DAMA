@@ -168,7 +168,7 @@ func _update_vision(delta: float) -> void:
 		var angle := rad_to_deg(forward().angle_to(flat / dist))
 		if angle <= FOV_DEG * 0.5:
 			in_view = true
-		elif dist < PROXIMITY_SENSE and not p.is_crouching:
+		elif dist < PROXIMITY_SENSE and not p.is_low_profile():
 			in_view = true
 	if in_view and _has_line_of_sight(eye, target):
 		sees_player = true
@@ -390,7 +390,9 @@ func _pick_search_point() -> void:
 func _shoot(p, dist: float) -> void:
 	_shot_timer = SHOT_INTERVAL
 	var hit_chance := clampf(0.85 - dist * 0.035, 0.3, 0.85)
-	if p.is_crouching:
+	if p.is_prone:
+		hit_chance *= 0.6
+	elif p.is_crouching:
 		hit_chance *= 0.8
 	if p.is_running:
 		hit_chance *= 0.7

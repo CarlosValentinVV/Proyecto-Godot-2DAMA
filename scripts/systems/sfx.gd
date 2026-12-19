@@ -19,6 +19,10 @@ func _ready() -> void:
 	_streams["evasion"] = _make([[523.0, 0.15], [440.0, 0.25]], 0.25, "sine")
 	_streams["clear"] = _make([[523.0, 0.12], [659.0, 0.12], [784.0, 0.3]], 0.25, "sine")
 	_streams["fail"] = _make([[392.0, 0.25], [311.0, 0.25], [196.0, 0.6]], 0.3, "square")
+	# Pasos: golpe grave corto (andar), más fuerte y seco (correr), roce suave (arrastrarse).
+	_streams["step"] = _make([[95.0, 0.07]], 0.55, "thump")
+	_streams["step_run"] = _make([[120.0, 0.08]], 0.75, "thump")
+	_streams["crawl"] = _make([[1.0, 0.22]], 0.45, "rustle")
 
 
 ## segments: lista de [frecuencia, duración]. Frecuencia 0 = silencio (o ruido en "noise").
@@ -48,6 +52,14 @@ func _make(segments: Array, volume: float, wave: String) -> AudioStreamWAV:
 				"noise_low":
 					low = lerpf(low, rng.randf_range(-1.0, 1.0), 0.15)
 					s = 0.0 if freq == 0.0 else low * 3.0
+				"thump":
+					# Tono grave que cae rápido + un poco de ruido de suela.
+					low = lerpf(low, rng.randf_range(-1.0, 1.0), 0.3)
+					s = sin(TAU * freq * t * (1.0 - 0.4 * t / float(seg[1]))) * pow(env, 3.0) + low * 1.5 * pow(env, 6.0)
+				"rustle":
+					# Ruido filtrado con envolvente que sube y baja (tela contra el suelo).
+					low = lerpf(low, rng.randf_range(-1.0, 1.0), 0.08)
+					s = low * 4.0 * sin(PI * float(i) / count)
 			var v := int(clampf(s * volume * (0.4 + 0.6 * env), -1.0, 1.0) * 32767.0)
 			data.encode_s16(start + i * 2, v)
 	var wav := AudioStreamWAV.new()
@@ -58,11 +70,13 @@ func _make(segments: Array, volume: float, wave: String) -> AudioStreamWAV:
 	return wav
 
 
-func play(sound_name: String) -> void:
+func play(sound_name: String, volume_db := 0.0, pitch := 1.0) -> void:
 	if not _streams.has(sound_name):
 		return
 	var p := AudioStreamPlayer.new()
 	p.stream = _streams[sound_name]
+	p.volume_db = volume_db
+	p.pitch_scale = pitch
 	add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()

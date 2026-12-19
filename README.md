@@ -18,8 +18,9 @@ Galería de modelos (personajes y armas): `godot --path . res://scenes/model_gal
 | Tecla | Acción |
 |---|---|
 | WASD / flechas | Moverse |
-| Shift | Correr (hace ruido) |
-| C / Ctrl | Agacharse (más lento, más sigiloso; las cajas bajas te cubren) |
+| Shift | Correr (pasos más ruidosos) |
+| C / Ctrl | Agacharse (lento y silencioso; las cajas bajas te cubren) |
+| Z | Tumbarse / arrastrarse (muy lento, silencioso y casi invisible de lejos) |
 | Q | Golpear una pared cercana para atraer a un guardia |
 | E / Espacio | Neutralizar a un guardia por la espalda |
 | Rueda del ratón | Zoom |
@@ -31,6 +32,8 @@ Galería de modelos (personajes y armas): `godot --path . res://scenes/model_gal
 - Los conos del suelo muestran lo que ve cada enemigo: azul = tranquilo,
   amarillo = sospecha, rojo = alerta.
 - Las zonas oscuras te hacen mucho más difícil de detectar.
+- Tus pasos hacen ruido: de pie, los guardias cercanos los oyen (la onda en el suelo
+  muestra hasta dónde llegan). Agachado o tumbado no te oyen.
 - Durante la alerta el radar no funciona y no puedes extraerte: escóndete hasta que
   termine la evasión.
 

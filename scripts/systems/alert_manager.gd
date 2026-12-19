@@ -52,7 +52,9 @@ func start_search(pos: Vector3) -> void:
 	_start_evasion()
 
 
-func make_noise(pos: Vector3, radius: float) -> void:
+func make_noise(pos: Vector3, radius: float, show_ring := true) -> void:
+	if show_ring:
+		game.spawn_noise_ring(pos, radius)
 	for g in game.guards:
 		if g.global_position.distance_to(pos) <= radius:
 			g.hear_noise(pos)
