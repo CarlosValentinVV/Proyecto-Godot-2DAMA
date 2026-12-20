@@ -392,11 +392,11 @@ func _footstep() -> void:
 				game.sfx.play("step", -6.0, pitch)
 		Stance.CROUCH:
 			game.sfx.play("step", -20.0, pitch * 1.15)
+		Stance.PRONE:
+			game.sfx.play("crawl", -16.0, pitch)
 	if stance != Stance.PRONE and game.level.is_catwalk(global_position):
 		# Chapa metálica de la pasarela: suena más (y se oye más lejos, ver noise_factor).
 		game.sfx.play("clank", -16.0 if stance == Stance.CROUCH else -8.0, pitch)
-		Stance.PRONE:
-			game.sfx.play("crawl", -16.0, pitch)
 	var radius := get_step_noise_radius()
 	if radius > 0.0:
 		game.alert.make_noise(global_position, radius)
