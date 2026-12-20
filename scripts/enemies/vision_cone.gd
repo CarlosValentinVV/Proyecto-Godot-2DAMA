@@ -1,6 +1,6 @@
 extends MeshInstance3D
 ## Cono de visión dibujado en el suelo. Se recorta con rayos contra los muros
-## (capa 1) para que el jugador vea exactamente qué zona cubre cada enemigo.
+## (capa 1) y los bloqueadores de visión (capa 5) para que el jugador vea exactamente qué zona cubre cada enemigo.
 ## `points` guarda el abanico en coordenadas de mundo; el radar lo reutiliza.
 
 const RAY_HEIGHT := 1.2
@@ -34,7 +34,8 @@ func update_cone(eye: Vector3, yaw: float, fov_deg: float, dist: float, color: C
 	for i in segments + 1:
 		var a := yaw - half + 2.0 * half * float(i) / segments
 		var d3 := Vector3(-sin(a), 0.0, -cos(a))
-		var q := PhysicsRayQueryParameters3D.create(ray_origin, ray_origin + d3 * dist, 1)
+		# Muros (capa 1) y bloqueadores de visión (capa 5: vapor, carga de la grúa).
+		var q := PhysicsRayQueryParameters3D.create(ray_origin, ray_origin + d3 * dist, 1 | 16)
 		var hit := space.intersect_ray(q)
 		var d := dist
 		if not hit.is_empty():

@@ -84,7 +84,7 @@ func _update_vision(delta: float) -> void:
 	var dist := flat.length()
 	var fwd := Vector3(-sin(rotation.y), 0.0, -cos(rotation.y))
 	if dist < RANGE and dist > 0.01 and rad_to_deg(fwd.angle_to(flat / dist)) <= FOV_DEG * 0.5:
-		var q := PhysicsRayQueryParameters3D.create(eye, target, 1 | 2)
+		var q := PhysicsRayQueryParameters3D.create(eye, target, 1 | 2 | 16)
 		sees_player = get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 	if sees_player:
 		detection = minf(1.0, detection + DETECTION_RATE * p.get_visibility_factor() * delta)
