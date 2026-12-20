@@ -148,7 +148,8 @@ func _view_distance() -> float:
 
 
 func _has_line_of_sight(from: Vector3, to: Vector3) -> bool:
-	var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 2)
+	# Capas 1 (mundo), 2 (cobertura baja) y 5 (vapor activo, carga de la grúa).
+	var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 2 | 16)
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 

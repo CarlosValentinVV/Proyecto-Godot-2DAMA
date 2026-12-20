@@ -342,6 +342,11 @@ func set_model_visible(value: bool) -> void:
 
 ## Radio del ruido que hace cada paso con la postura/velocidad actuales.
 func get_step_noise_radius() -> float:
+	return _base_step_noise() * game.hazards.noise_factor(global_position)
+
+
+## Radio sin tener en cuenta el entorno (maquinaria que enmascara, pasarelas que resuenan).
+func _base_step_noise() -> float:
 	match stance:
 		Stance.CROUCH:
 			return STEP_NOISE_CROUCH
@@ -387,6 +392,9 @@ func _footstep() -> void:
 				game.sfx.play("step", -6.0, pitch)
 		Stance.CROUCH:
 			game.sfx.play("step", -20.0, pitch * 1.15)
+	if stance != Stance.PRONE and game.level.is_catwalk(global_position):
+		# Chapa metálica de la pasarela: suena más (y se oye más lejos, ver noise_factor).
+		game.sfx.play("clank", -16.0 if stance == Stance.CROUCH else -8.0, pitch)
 		Stance.PRONE:
 			game.sfx.play("crawl", -16.0, pitch)
 	var radius := get_step_noise_radius()
@@ -436,7 +444,7 @@ func get_visibility_factor() -> float:
 				f = 1.4
 	if not is_moving:
 		f *= 0.75
-	if game.level.is_shadow(global_position):
+	if game.is_in_shadow(global_position):
 		f *= 0.35
 	return f
 

@@ -23,6 +23,13 @@ func _ready() -> void:
 	_streams["step"] = _make([[95.0, 0.07]], 0.55, "thump")
 	_streams["step_run"] = _make([[120.0, 0.08]], 0.75, "thump")
 	_streams["crawl"] = _make([[1.0, 0.22]], 0.45, "rustle")
+	# Alto horno: siseo de vapor, golpe metálico de pasarela, grito de caída.
+	_streams["steam"] = _make([[1.0, 1.6]], 0.4, "hiss")
+	_streams["steam_warn"] = _make([[1.0, 0.6]], 0.15, "hiss")
+	_streams["clank"] = _make([[420.0, 0.09]], 0.35, "metal")
+	_streams["crane"] = _make([[70.0, 0.25], [55.0, 0.3]], 0.4, "thump")
+	_streams["elevator"] = _make([[220.0, 0.2], [330.0, 0.2], [440.0, 0.35]], 0.25, "sine")
+	_streams["hum"] = _make_hum()
 
 
 ## segments: lista de [frecuencia, duración]. Frecuencia 0 = silencio (o ruido en "noise").
@@ -60,6 +67,12 @@ func _make(segments: Array, volume: float, wave: String) -> AudioStreamWAV:
 					# Ruido filtrado con envolvente que sube y baja (tela contra el suelo).
 					low = lerpf(low, rng.randf_range(-1.0, 1.0), 0.08)
 					s = low * 4.0 * sin(PI * float(i) / count)
+				"hiss":
+					# Ruido blanco con ataque rápido y caída lenta (chorro de vapor).
+					s = rng.randf_range(-1.0, 1.0) * minf(1.0, float(i) / (RATE * 0.05)) * sqrt(env)
+				"metal":
+					# Dos parciales inarmónicos que se apagan rápido (chapa metálica).
+					s = (sin(TAU * freq * t) + 0.6 * sin(TAU * freq * 2.76 * t)) * pow(env, 4.0)
 			var v := int(clampf(s * volume * (0.4 + 0.6 * env), -1.0, 1.0) * 32767.0)
 			data.encode_s16(start + i * 2, v)
 	var wav := AudioStreamWAV.new()
@@ -68,6 +81,43 @@ func _make(segments: Array, volume: float, wave: String) -> AudioStreamWAV:
 	wav.stereo = false
 	wav.data = data
 	return wav
+
+
+## Zumbido de maquinaria en bucle (2 s): tono grave con armónico y un golpe de pistón.
+func _make_hum() -> AudioStreamWAV:
+	var count := RATE * 2
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 99
+	var low := 0.0
+	for i in count:
+		var t := float(i) / RATE
+		low = lerpf(low, rng.randf_range(-1.0, 1.0), 0.05)
+		var beat := fmod(t, 1.0)  # un golpe de pistón por segundo
+		var thump := sin(TAU * 60.0 * beat) * exp(-beat * 14.0)
+		var s := 0.35 * sin(TAU * 50.0 * t) + 0.2 * sin(TAU * 100.0 * t) + 0.25 * low + 0.5 * thump
+		data.encode_s16(i * 2, int(clampf(s * 0.5, -1.0, 1.0) * 32767.0))
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = RATE
+	wav.stereo = false
+	wav.data = data
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = count
+	return wav
+
+
+## Reproductor persistente en bucle (p. ej. el zumbido de la maquinaria). Quien lo pide
+## ajusta su volumen.
+func play_loop(sound_name: String) -> AudioStreamPlayer:
+	var p := AudioStreamPlayer.new()
+	p.stream = _streams.get(sound_name)
+	p.volume_db = -80.0
+	add_child(p)
+	p.play()
+	return p
 
 
 func play(sound_name: String, volume_db := 0.0, pitch := 1.0) -> void:

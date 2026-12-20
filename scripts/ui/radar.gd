@@ -48,14 +48,22 @@ func _draw() -> void:
 			var ch := row[x]
 			var col := Color(0, 0, 0, 0)
 			match ch:
-				"#", "C":
+				"#", "C", "T":
 					col = Color(0.35, 0.85, 0.55, 0.9)
+				"M":
+					col = Color(0.6, 0.6, 0.95, 0.9)
 				"c":
 					col = Color(0.25, 0.6, 0.4, 0.6)
 				"D":
 					col = Color(0.3, 1.0, 0.4) if lv.door_open else Color(1.0, 0.3, 0.2)
-				"X":
-					col = Color(0.3, 1.0, 0.4, 0.35)
+				"L":
+					col = Color(1.0, 0.4, 0.05, 0.75)
+				"=":
+					col = Color(0.5, 0.6, 0.65, 0.5)
+				"V":
+					col = Color(1, 1, 1, 0.85) if game.hazards.is_vent_active(Vector2i(x, z)) else Color(0.7, 0.75, 0.8, 0.25)
+				"E":
+					col = Color(1.0, 0.85, 0.2, 0.45)
 			if col.a > 0.0:
 				var top_left := _to_radar(Vector3(x * cell, 0, z * cell), pp, s)
 				draw_rect(Rect2(top_left, Vector2(cell, cell) * s), col)
@@ -79,6 +87,9 @@ func _draw() -> void:
 		draw_circle(gp, 4.0, gcol)
 	for c in game.cameras:
 		draw_rect(Rect2(_to_radar(c.global_position, pp, s) - Vector2(3, 3), Vector2(6, 6)), Color(1.0, 0.5, 0.2))
+	# Carga de la grúa (cobertura móvil)
+	for lp: Vector3 in game.hazards.crane_positions():
+		draw_rect(Rect2(_to_radar(lp, pp, s) - Vector2(5, 5), Vector2(10, 10)), Color(1.0, 0.6, 0.2, 0.8), false, 2.0)
 
 	# Jugador: triángulo orientado
 	var yaw: float = game.player.rotation.y

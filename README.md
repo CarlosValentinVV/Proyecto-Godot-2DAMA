@@ -1,8 +1,9 @@
 # Operación Sombra Silenciosa
 
 Prototipo original de sigilo en 3D con vista cenital, hecho con **Godot 4.7**.
-Infíltrate en el Depósito Kestrel, roba la tarjeta de acceso, abre la puerta de seguridad
-y llega a la extracción sin que salte la alarma.
+Infiltra el **Alto Horno de Kestrel**: roba la tarjeta de acceso de la sala de control,
+abre la puerta de seguridad al final del pasillo de vapor y escapa en el montacargas
+sin que salte la alarma.
 
 ## Ejecutar
 1. Instala Godot 4.7 (versión estándar, no .NET).
@@ -10,6 +11,8 @@ y llega a la extracción sin que salte la alarma.
    O desde terminal: `godot --path .`
 
 Test automático: `godot --headless --path . --fixed-fps 60 -s res://tests/smoke_test.gd`
+
+Validar el mapa tras editarlo: `python tools/validate_map.py`
 
 Galería de modelos (personajes y armas): `godot --path . res://scenes/model_gallery.tscn`
 (o abre `scenes/model_gallery.tscn` en el editor y pulsa F6).
@@ -36,7 +39,15 @@ Galería de modelos (personajes y armas): `godot --path . res://scenes/model_gal
 - Las zonas oscuras te hacen mucho más difícil de detectar.
 - Tus pasos hacen ruido: de pie, los guardias cercanos los oyen (la onda en el suelo
   muestra hasta dónde llegan). Agachado o tumbado no te oyen.
-- Durante la alerta el radar no funciona y no puedes extraerte: escóndete hasta que
-  termine la evasión.
+- Durante la alerta el radar no funciona y el montacargas se detiene: escóndete hasta
+  que termine la evasión. Si te bajas de la plataforma, la espera vuelve a empezar.
+
+## El alto horno
+- **Metal fundido**: pisarlo es mortal. Crúzalo solo por las pasarelas (las bandas
+  amarillas marcan el borde). En las pasarelas tus pasos resuenan más.
+- **Vapor**: las boquillas del pasillo norte sisean antes de disparar. El chorro quema y
+  tapa la vista de guardias y cámaras: cronometra el paso.
+- **Grúa**: su carga de lingotes tapa la visión y deja sombra debajo. Muévete con ella.
+- **Maquinaria**: cerca de las máquinas su estruendo tapa tus pasos.
 
 Documentación técnica y estado del proyecto: [AGENTS.md](AGENTS.md).

@@ -1,6 +1,6 @@
 # AGENTS.md — Nota de traspaso para la siguiente IA
 
-Última actualización: 2026-12-19 (sesión 4: vista en primera persona y apoyo en la pared con cámara de esquina).
+Última actualización: 2026-12-20 (sesión 6: nuevo nivel "Alto Horno de Kestrel" con foso, vapor, grúa, maquinaria y montacargas).
 
 ## 1. Descripción general y objetivos
 **"Operación Sombra Silenciosa"** es un prototipo **original** de sigilo en 3D con cámara
@@ -10,9 +10,13 @@ ruido y distracciones. No usa nombres, personajes, música ni recursos de tercer
 
 - Protagonista: agente "Grulla" (traje de infiltración azul petróleo, pañuelo naranja
   con colas al viento, gafas de visión nocturna, pistola en el muslo y cuchillo al pecho).
-- Nivel único: **Depósito Kestrel**, una base nocturna ficticia.
-- Misión: (1) robar la tarjeta de acceso de la oficina NO → (2) abrir la puerta de
-  seguridad del pasillo E → (3) llegar a la zona de extracción sin alerta activa.
+- Nivel único: **Alto Horno de Kestrel**, una fundición ficticia inspirada en la
+  ambientación de las fases de alto horno de los clásicos (pasarelas sobre metal fundido,
+  vapor, grúas, montacargas) con trazado propio. Sustituyó al antiguo "Depósito Kestrel"
+  en la sesión 6 (está en el historial de Git si se quiere recuperar).
+- Misión: (1) robar la tarjeta de acceso de la sala de control NE → (2) abrir la puerta de
+  seguridad al final del pasillo de vapor (NO) → (3) subir al montacargas y aguantar 12 s
+  encima (se detiene con alerta activa y se cancela si te bajas).
 - Al terminar se muestra tiempo, nº de alertas, guardias neutralizados y un rango
   (FANTASMA > SOMBRA > LINCE > SOLDADO > NOVATO).
 
@@ -34,8 +38,9 @@ scenes/main.tscn              Único nodo raíz -> scripts/main.gd
 scenes/model_gallery.tscn     Galería para revisar modelos -> scripts/tools/model_gallery.gd
 scripts/
   main.gd                     "game": crea todo, objetivos, victoria/derrota, rango, trazadoras
-  level/level_data.gd         MAPA ASCII, rutas de guardias, cámaras y focos  <- editar aquí el nivel
-  level/level_builder.gd      Genera geometría + utilidades de rejilla + A* + puerta
+  level/level_data.gd         MAPA ASCII, guardias, cámaras, focos, grúa y parámetros de peligros <- editar aquí el nivel
+  level/level_builder.gd      Genera geometría + utilidades de rejilla + A* + puerta + esquinas
+  level/furnace_hazards.gd    Vapor, grúa, maquinaria, metal fundido (animación, daño, ruido, sombra)
   player/player.gd            Posturas (de pie/agachado/tumbado), pasos con ruido, golpe en pared, vida
   enemies/guard.gd            IA del guardia (máquina de estados + detección)
   enemies/vision_cone.gd      Cono de visión en el suelo recortado por muros (lo usa el radar)
@@ -50,13 +55,38 @@ scripts/
   models/weapon_models.gd     Fusil K-7, pistola S-9 silenciada, cuchillo, funda y vaina
   models/humanoid_model.gd    Humanoide articulado (AGENT/GUARD), animación procedural, IK de brazos
   tools/model_gallery.gd      Escena de galería con cámara orbital
-tests/smoke_test.gd           Test headless (carga, neutralización, detección)
+tests/smoke_test.gd           Test headless (carga, alto horno, posturas, detección, pared, 1.ª persona)
+tools/validate_map.py         Validador del mapa (python tools/validate_map.py)
 ```
 
 ## 4. Estado actual
 **Terminado**
-- Nivel 30x22 celdas (2 m/celda): muros, cajas bajas (cobertura), cajas altas, sombras,
-  puerta con cerradura, zona de extracción, focos de luz, ambiente nocturno con sombras.
+- **Nivel Alto Horno (sesión 6)**, 34x24 celdas de 2 m:
+  ```
+  NO: montacargas (E) tras la puerta D | N: pasillo de vapor (columnas V en x=11,15,19) | NE: sala de control (K)
+  O: almacén            | Centro: nave con foso L y pasarelas "=" en cruz, grúa | E: maquinaria (M)
+  SO: entrada (P)       | S: franja sur que conecta entrada y maquinaria
+  ```
+  Leyenda completa al principio de `level_data.gd`. Elementos:
+  - **Foso de metal fundido (L)**: pisarlo mata (`furnace_hazards._check_player`). Es
+    sólido para el A* (los guardias lo rodean) pero no tiene colisión: la visión lo cruza.
+    Bandas amarillas marcan sus bordes; luces naranjas parpadean encima.
+  - **Pasarelas (=)**: transitables; los pasos resuenan (ruido x1.4 + sonido metálico).
+  - **Vapor (V)**: ciclo 3.2 s apagado, 0.8 s aviso (silbido y vaho), 1.8 s chorro. El
+    chorro quema (24 de vida/s, a golpes cada 0.25 s) y activa un bloqueador de visión
+    en la capa 5. Las columnas se desfasan según su x.
+  - **Grúa puente**: va y viene por la pasarela horizontal (1.6 m/s, pausa 2.5 s). La
+    carga de lingotes tapa la visión (capa 5) y proyecta una sombra móvil: debajo cuentas
+    como "en sombra" (`main.is_in_shadow`).
+  - **Maquinaria (M)**: pistones animados y zumbido en bucle cuyo volumen depende de la
+    distancia; a menos de 6 m tus pasos hacen x0.3 de ruido (`hazards.noise_factor`).
+  - **Montacargas (E)**: con la puerta abierta, pisar la plataforma lo llama; hay que
+    aguantar `ELEVATOR_TIME` (12 s). Con ALERTA se detiene; al bajarse se reinicia. Al
+    completarse, la plataforma desciende con el agente y termina la misión.
+  - 7 guardias (pasillo de vapor, anillo del foso, pasarela, maquinaria, sala de control,
+    almacén, franja sur) y 2 cámaras (pasillo de vapor y nave).
+- El antiguo Depósito Kestrel (30x22, sesiones 1-5) tuvo muros, cajas, sombras, puerta y
+  zona de extracción; todo eso sigue funcionando en el nuevo mapa salvo la extracción.
 - Jugador con tres posturas (sesión 3):
   | Postura | Velocidad | Punto de visión | Visibilidad | Ruido por paso |
   |---|---|---|---|---|
@@ -113,22 +143,36 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
 - El usuario sí ejecuta el proyecto en su equipo: en la sesión 5 reportó un error de
   análisis en `game_camera.gd` (inferencia de tipo con una variable de bucle sin tipo),
   ya corregido. Pedirle la salida de la consola tras cada cambio.
-- El mapa sí se validó con un script Python (dimensiones, accesibilidad de la tarjeta,
-  la extracción solo es accesible con la puerta abierta, waypoints en suelo libre).
+- El mapa se valida con `tools/validate_map.py` (dimensiones, tarjeta alcanzable con la
+  puerta cerrada, montacargas solo con la puerta abierta, waypoints y cámaras bien puestos).
+- El nivel Alto Horno (sesión 6) tampoco se ha visto en ejecución: revisar con el usuario
+  la salida de la consola. Puntos más frágiles: `CPUParticles3D` del vapor,
+  `NoiseTexture2D` del metal fundido (triplanar en mundo) y el reproductor en bucle del zumbido.
 
 **Pendiente / ideas**
-- Ajuste fino de dificultad (velocidades de detección, alcance, puntería) tras probar.
-- Animaciones (ahora son primitivas), sonido ambiental, música original.
-- Pegarse a la pared (cobertura en muro) con cámara que se asoma.
-- Arrastrar/esconder cuerpos, objetos (cajas para esconderse, señuelos).
+- Ajuste fino de dificultad (velocidades de detección, alcance, puntería, ciclo del vapor,
+  velocidad de la grúa, tiempo del montacargas) tras probar.
+- Animaciones (ahora son primitivas), música original.
+- Arrastrar/esconder cuerpos (¡o tirarlos al foso!), objetos (cajas para esconderse, señuelos).
 - Exportación (plantillas de exportación de Godot para Windows / Web).
 
 ## 5. Decisiones de diseño
 - **Rejilla ASCII como fuente única del nivel**: fácil de editar y de razonar; el
   pathfinding (AStarGrid2D) sale de la misma rejilla. Los muros contiguos de una fila se
   fusionan en una sola caja para reducir nodos.
-- **Capas de física**: 1 = mundo alto (muros, cajas altas, puerta), 2 = cobertura baja,
-  3 (valor 4) = jugador, 4 (valor 8) = guardias. La visión usa máscara 1|2.
+- **Capas de física**: 1 = mundo alto (muros, cajas altas, tuberías, máquinas, puerta),
+  2 = cobertura baja, 3 (valor 4) = jugador, 4 (valor 8) = guardias, 5 (valor 16) =
+  bloqueadores de visión sin colisión (vapor activo, carga de la grúa). La visión de
+  guardias y cámaras usa 1|2|16; los conos se recortan con 1|16; nadie colisiona con la 5.
+- **Peligros en un script aparte** (`furnace_hazards.gd`): el constructor deja listas
+  (`vent_cells`, `machine_cells`, `machine_pistons`, `elevator_cells`, `lava_material`) y
+  el script de peligros anima y aplica las reglas. Así el nivel sigue siendo datos + reglas.
+- **El foso no tiene colisión**: caer es un error del jugador (letal) y la visión lo cruza,
+  así que cruzar por las pasarelas es tenso: se te ve de lejos y los pasos resuenan.
+- **Montacargas con espera** en lugar de salida instantánea: obliga a llegar sin ser
+  visto o a esconderse cerca hasta que pase la alerta.
+- **Suelo troceado**: GL Compatibility limita las luces por malla (8 por defecto); con un
+  único plano gigante muchas luces no lo iluminarían.
 - **Cobertura por altura real**: el rayo de visión va del ojo del guardia (1.55 m) al
   pecho del jugador (1.3 m de pie, 0.55 m agachado, 0.25 m tumbado). Las cajas bajas miden 1 m, así que
   agachado detrás de ellas no te ven… salvo que el guardia esté muy cerca (el rayo pasa
@@ -144,7 +188,7 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
   `player.get_visibility_factor()`). A 0.3 el guardia sospecha e investiga; a 1.0, alerta.
 - **Alerta global** (`alert_manager.gd`): todos los guardias persiguen la última posición
   conocida; si nadie te ve durante 6 s -> evasión (18 s de búsqueda) -> normal.
-- **No se puede extraer con alerta activa** (sí en evasión): obliga a esconderse.
+- **No se puede salir con alerta activa** (el montacargas se detiene): obliga a esconderse.
 - **Radar bloqueado en alerta/evasión**: castiga ser descubierto sin hacer injugable.
 - **Cámara con orientación fija** (norte arriba) y leve inclinación: WASD siempre coincide
   con la pantalla. Los modos especiales (primera persona, pared) interpolan posición,
@@ -181,9 +225,9 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
   godot --path . res://scenes/model_gallery.tscn   # galería de modelos (flechas giran, rueda zoom)
   ```
   El test imprime `OK`/`FAIL` por comprobación y sale con código 0/1.
-- **Validar el mapa** tras editarlo: comprobar que todas las filas de `MAP` tienen la
-  misma longitud, que `P`, `K`, `D` y al menos una `X` existen y que los waypoints caen en
-  celdas `.`/`s`.
+- **Validar el mapa** tras editarlo: `python tools/validate_map.py` (sale con código 1 si
+  hay errores). Si se cambian posiciones, revisar también las coordenadas fijas de
+  `tests/smoke_test.gd` (guardias usados, esquina de prueba, muro de la prueba de pared).
 - Controles: WASD/flechas, Shift correr, C/Ctrl agacharse, Z tumbarse, V primera persona,
   empujar contra un muro para apoyarse, Q golpear pared,
   E/Espacio neutralizar, rueda zoom, Esc/P pausa, R reiniciar, H ayuda.
@@ -192,7 +236,7 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
 1. **Ejecutar por primera vez** y corregir errores de script (ver sección 4).
 2. Verificar que el test de humo pasa; ajustar el frame de comprobación si la detección
    tarda más de lo previsto.
-3. Revisar legibilidad de los `Label3D` (?, !) y del texto "EXTRACCIÓN" con la cámara real.
+3. Revisar legibilidad de los `Label3D` (?, !) y del texto "MONTACARGAS" con la cámara real.
 4. Los guardias pueden quedarse brevemente atascados en esquinas: hay un recálculo de
    camino tras 1 s atascados (`_check_stuck`).
 5. Los conos se recalculan cada frame con ~19 rayos por enemigo; si se añaden muchos
@@ -215,9 +259,18 @@ tests/smoke_test.gd           Test headless (carga, neutralización, detección)
     las paredes; decidir si se mantienen como ayuda o se activa la prueba de profundidad.
 13. Opcional: permitir "asomarse" en primera persona desde la pared o moverse despacio en
     primera persona si se prefiere ese estilo.
+14. Alto horno: los guardias atraviesan el vapor sin daño (lo "conocen"); si queda raro,
+    hacer que esperen a que pare el chorro antes de cruzar una celda V.
+15. La grúa y sus raíles están a 5.6 m de altura: comprobar que no tapan demasiado la vista
+    cenital y, si molesta, bajar su opacidad o subirlos.
+16. El ruido del vapor/zumbido se atenúa por distancia al jugador de forma simple (volumen
+    en dB); se podría pasar a `AudioStreamPlayer3D` si se cambia el oyente.
 
 ## 8. Flujo de trabajo con Git
 - Rama `main` estable; cada funcionalidad en `feature/<nombre>` fusionada con
   `git merge --no-ff` (historial con commits de merge explicativos).
 - Mensajes en español con prefijo tipo *Conventional Commits* (`feat`, `fix`, `docs`, `chore`).
-- **Prohibido** `git push` o añadir remotos: el trabajo es solo local.
+- **Prohibido** `git push`: el trabajo es solo local. En la sesión 6 apareció un remoto
+  `origin` (GitHub) configurado por el usuario; no se toca ni se usa.
+- En la sesión 6 el sandbox no permitía escribir en `.git` (ni crear ramas con `/`): los
+  comandos de Git que escriben se ejecutaron fuera del sandbox con aprobación del usuario.

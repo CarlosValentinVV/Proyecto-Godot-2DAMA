@@ -12,6 +12,7 @@ const Guard = preload("res://scripts/enemies/guard.gd")
 const SecurityCamera = preload("res://scripts/enemies/security_camera.gd")
 const LevelData = preload("res://scripts/level/level_data.gd")
 const Hud = preload("res://scripts/ui/hud.gd")
+const FurnaceHazards = preload("res://scripts/level/furnace_hazards.gd")
 
 const PICKUP_RADIUS := 1.3
 const DOOR_RADIUS := 3.0
@@ -24,6 +25,7 @@ var player
 var alert
 var sfx
 var hud
+var hazards
 var guards: Array = []
 var cameras: Array = []
 var kos := 0
@@ -31,6 +33,9 @@ var elapsed := 0.0
 var game_over := false
 var keycard_node: Node3D
 var _hint_cooldown := 0.0
+# Montacargas: progreso de la espera en la plataforma y estado de la salida.
+var elevator_progress := 0.0
+var _elevator_leaving := false
 
 
 func _ready() -> void:
@@ -57,6 +62,11 @@ func _ready() -> void:
 	player.game = self
 	add_child(player)
 	player.global_position = level.player_spawn
+
+	hazards = FurnaceHazards.new()
+	hazards.name = "FurnaceHazards"
+	add_child(hazards)
+	hazards.build(self)
 
 	for data in LevelData.GUARDS:
 		var g = Guard.new()
@@ -100,13 +110,22 @@ func _process(delta: float) -> void:
 
 func objective_text() -> String:
 	if not player.has_keycard:
-		return "OBJETIVO 1/3: Roba la tarjeta de acceso de la oficina (noroeste)."
+		return "OBJETIVO 1/3: Roba la tarjeta de acceso de la sala de control (noreste)."
 	if not level.door_open:
-		return "OBJETIVO 2/3: Abre la puerta de seguridad del pasillo este."
-	return "OBJETIVO 3/3: Llega a la zona de extracción sin que haya una alerta activa."
+		return "OBJETIVO 2/3: Abre la puerta de seguridad al final del pasillo de vapor (noroeste)."
+	if elevator_progress > 0.0:
+		return "OBJETIVO 3/3: Aguanta en el montacargas: %.1f / %.0f s" % [elevator_progress, LevelData.ELEVATOR_TIME]
+	return "OBJETIVO 3/3: Sube al montacargas y aguanta %.0f s sin que salte la alerta." % LevelData.ELEVATOR_TIME
+
+
+## Sombra fija del mapa o sombra móvil bajo la carga de la grúa.
+func is_in_shadow(p: Vector3) -> bool:
+	return level.is_shadow(p) or hazards.is_in_crane_shadow(p)
 
 
 func _update_objectives() -> void:
+	if _elevator_leaving:
+		return
 	var pp: Vector3 = player.global_position
 	if keycard_node != null:
 		keycard_node.rotate_y(get_process_delta_time() * 2.0)
@@ -115,24 +134,54 @@ func _update_objectives() -> void:
 			keycard_node.queue_free()
 			keycard_node = null
 			sfx.play("pickup")
-			show_message("Tarjeta de acceso obtenida. La puerta de seguridad está en el pasillo este.", 3.5)
+			show_message("Tarjeta de acceso obtenida. La puerta de seguridad está al final del pasillo de vapor.", 3.5)
 
 	if not level.door_open and pp.distance_to(level.door_position()) < DOOR_RADIUS:
 		if player.has_keycard:
 			level.open_door()
 			sfx.play("door")
-			show_message("Puerta desbloqueada. ¡La extracción está al otro lado!", 3.0)
+			show_message("Puerta desbloqueada. El montacargas está al otro lado.", 3.0)
 		elif _hint_cooldown <= 0.0:
 			_hint_cooldown = 3.0
 			show_message("Puerta bloqueada: necesitas la tarjeta de acceso.", 2.5)
 
-	if level.is_exit(pp) and player.has_keycard:
+	_update_elevator(pp)
+
+
+## Montacargas: hay que permanecer en la plataforma ELEVATOR_TIME segundos.
+## Con alerta activa se detiene (no avanza); si bajas de la plataforma, se cancela.
+func _update_elevator(pp: Vector3) -> void:
+	if not level.door_open:
+		return
+	if level.is_elevator(pp):
+		if elevator_progress == 0.0:
+			sfx.play("elevator")
+			show_message("Montacargas llamado. Aguanta en la plataforma...", 3.0)
 		if alert.phase == AlertManager.Phase.ALERT:
+			elevator_progress = maxf(elevator_progress, 0.01)
 			if _hint_cooldown <= 0.0:
 				_hint_cooldown = 3.0
-				show_message("¡No puedes extraerte con la alerta activa! Despista a los guardias.", 2.5)
+				show_message("¡Alerta! El montacargas se ha detenido. Escóndete hasta que pase.", 2.5)
 		else:
-			_end_game(true)
+			elevator_progress += get_process_delta_time()
+			if elevator_progress >= LevelData.ELEVATOR_TIME:
+				_leave_by_elevator()
+	elif elevator_progress > 0.0:
+		elevator_progress = 0.0
+		show_message("Has bajado de la plataforma: el montacargas se ha cancelado.", 2.5)
+
+
+## La plataforma desciende con el agente encima y termina la misión.
+func _leave_by_elevator() -> void:
+	_elevator_leaving = true
+	player.input_enabled = false
+	camera.set_first_person(false)
+	sfx.play("crane")
+	show_message("El montacargas desciende...", 3.0)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(level.elevator_root, "position:y", -6.0, 2.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.tween_property(player, "position:y", -6.0, 2.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(_end_game.bind(true))
 
 
 func _spawn_keycard() -> void:
@@ -270,22 +319,23 @@ func spawn_tracer(from: Vector3, to: Vector3) -> void:
 	get_tree().create_timer(0.07).timeout.connect(mi.queue_free)
 
 
-## Ambiente nocturno: luz de luna fría con sombras + luz ambiental azulada.
+## Interior del alto horno: penumbra cálida (el resplandor del metal fundido y los focos
+## hacen el resto) y una luz direccional tenue que entra por los ventanales.
 func _setup_environment() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.02, 0.03, 0.06)
+	env.background_color = Color(0.05, 0.03, 0.02)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.35, 0.42, 0.6)
-	env.ambient_light_energy = 0.55
+	env.ambient_light_color = Color(0.5, 0.42, 0.36)
+	env.ambient_light_energy = 0.45
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
 	var moon := DirectionalLight3D.new()
-	moon.light_color = Color(0.7, 0.8, 1.0)
-	moon.light_energy = 0.75
+	moon.light_color = Color(0.75, 0.8, 0.95)
+	moon.light_energy = 0.45
 	moon.shadow_enabled = true
 	moon.rotation_degrees = Vector3(-58, -35, 0)
 	add_child(moon)
