@@ -141,7 +141,7 @@ func _ready() -> void:
 	vb.add_child(_end_stats)
 	_end_panel.visible = false
 
-	show_message("Infíltrate en el Depósito Kestrel. Pulsa H para ver/ocultar los controles.", 5.0)
+	show_message("Infiltra el Alto Horno de Kestrel. Pulsa H para ver/ocultar los controles.", 5.0)
 
 
 func _label(text: String, font_size: int, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT) -> Label:
@@ -184,19 +184,25 @@ func _process(delta: float) -> void:
 		stance = "AGACHADO"
 	elif p.is_running:
 		stance = "CORRIENDO"
-	if game.level.is_shadow(p.global_position):
+	if game.is_in_shadow(p.global_position):
 		stance += " · EN SOMBRA"
 	_stance.text = stance
 	# Indicador de ruido de los pasos: lo que oiría un guardia cercano.
 	var noise: float = p.get_step_noise_radius()
+	var factor: float = game.hazards.noise_factor(p.global_position)
+	var env_note := ""
+	if factor < 1.0:
+		env_note = " · la maquinaria los tapa"
+	elif factor > 1.0:
+		env_note = " · pasarela metálica"
 	if not p.is_moving or noise <= 0.0:
-		_noise.text = "Pasos: silenciosos"
+		_noise.text = "Pasos: silenciosos" + env_note
 		_noise.add_theme_color_override("font_color", Color(0.6, 0.9, 0.7))
 	elif noise < 5.0:
-		_noise.text = "Pasos: audibles (%.1f m)" % noise
+		_noise.text = "Pasos: audibles (%.1f m)" % noise + env_note
 		_noise.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
 	else:
-		_noise.text = "Pasos: RUIDOSOS (%.1f m)" % noise
+		_noise.text = "Pasos: RUIDOSOS (%.1f m)" % noise + env_note
 		_noise.add_theme_color_override("font_color", Color(1.0, 0.45, 0.3))
 	_card.text = "Tarjeta de acceso: OBTENIDA" if p.has_keycard else "Tarjeta de acceso: —"
 

@@ -78,6 +78,14 @@ func is_vent_active(c: Vector2i) -> bool:
 	return false
 
 
+## Posiciones actuales de las cargas de las grúas (para el radar).
+func crane_positions() -> Array[Vector3]:
+	var result: Array[Vector3] = []
+	for cr in _cranes:
+		result.append((cr["load"] as Node3D).global_position)
+	return result
+
+
 ## Estado de una columna de vapor según el reloj: 0 apagado, 1 aviso, 2 chorro.
 func _vent_state(column_phase: float) -> int:
 	var cycle: float = LevelData.STEAM_OFF_TIME + LevelData.STEAM_WARN_TIME + LevelData.STEAM_ON_TIME
