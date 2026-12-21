@@ -4,7 +4,12 @@ extends CharacterBody3D
 ##   SUSPICIOUS  "?" — oyó un ruido o vio algo: se acerca a investigar.
 ##   ALERT       "!" — persigue al jugador y dispara si lo ve.
 ##   SEARCH      registra la zona del último avistamiento (fase de evasión).
-##   KO          inconsciente durante KO_TIME segundos.
+##   KO          inconsciente durante KO_TIME segundos (o SLEEP_TIME si fue un dardo).
+##   DROWSY      le ha alcanzado un dardo: se tambalea DROWSY_TIME s y se duerme.
+##   DEAD        abatido con munición letal (permanente).
+##
+## Los estados nuevos van al final del enum para no cambiar los valores que usan el
+## radar y el test de humo (KO = 4).
 ##
 ## Detección: un medidor 0..1 sube mientras el jugador está dentro del cono de
 ## visión y con línea de visión libre. La velocidad depende de la distancia,
@@ -13,7 +18,9 @@ extends CharacterBody3D
 const VisionCone = preload("res://scripts/enemies/vision_cone.gd")
 const HumanoidModel = preload("res://scripts/models/humanoid_model.gd")
 
-enum State { PATROL, SUSPICIOUS, ALERT, SEARCH, KO }
+enum State { PATROL, SUSPICIOUS, ALERT, SEARCH, KO, DROWSY, DEAD }
+## Resultado de recibir un disparo (lo usa pistol.gd para los mensajes).
+enum Hit { NONE, DROWSY, SLEEP, KILL }
 
 const WALK_SPEED := 2.6
 const RUN_SPEED := 5.0
@@ -27,6 +34,8 @@ const SHOOT_RANGE := 15.0
 const SHOT_INTERVAL := 0.75
 const SHOT_DAMAGE := 9.0
 const KO_TIME := 25.0
+const SLEEP_TIME := 40.0  # dormido por un dardo
+const DROWSY_TIME := 1.6  # tambaleándose antes de caer dormido
 const BASE_DETECTION_RATE := 1.5
 
 const COLOR_PATROL := Color(0.3, 0.8, 1.0, 0.2)
@@ -121,6 +130,11 @@ func _physics_process(delta: float) -> void:
 	if state == State.KO:
 		_process_ko(delta)
 		return
+	if state == State.DEAD:
+		return
+	if state == State.DROWSY:
+		_process_drowsy(delta)
+		return
 
 	_update_vision(delta)
 	_check_for_bodies(delta)
@@ -207,7 +221,7 @@ func _check_for_bodies(delta: float) -> void:
 	_body_check_timer = 0.4
 	var eye := global_position + Vector3(0, EYE_HEIGHT, 0)
 	for g in game.guards:
-		if g == self or g.state != State.KO or _reported_bodies.has(g):
+		if g == self or not g.is_down() or _reported_bodies.has(g):
 			continue
 		var to: Vector3 = g.global_position - global_position
 		to.y = 0.0
@@ -217,15 +231,18 @@ func _check_for_bodies(delta: float) -> void:
 			continue
 		if _has_line_of_sight(eye, g.global_position + Vector3(0, 0.3, 0)):
 			_reported_bodies.append(g)
-			game.show_message("¡Un guardia ha encontrado a un compañero inconsciente!", 3.0)
+			if g.state == State.DEAD:
+				game.show_message("¡Un guardia ha encontrado el cadáver de un compañero!", 3.0)
+			else:
+				game.show_message("¡Un guardia ha encontrado a un compañero inconsciente!", 3.0)
 			game.alert.start_search(g.global_position)
 			return
 
 
 func hear_noise(pos: Vector3) -> void:
+	if _is_out():
+		return
 	match state:
-		State.KO:
-			return
 		State.ALERT:
 			game.alert.last_known = pos
 		State.SEARCH:
@@ -238,7 +255,7 @@ func hear_noise(pos: Vector3) -> void:
 # --- Estados ---------------------------------------------------------------
 
 func investigate(pos: Vector3) -> void:
-	if state == State.ALERT or state == State.KO:
+	if state == State.ALERT or _is_out():
 		return
 	var was_suspicious := state == State.SUSPICIOUS
 	state = State.SUSPICIOUS
@@ -251,7 +268,7 @@ func investigate(pos: Vector3) -> void:
 
 
 func on_alert() -> void:
-	if state == State.KO:
+	if _is_out():
 		return
 	state = State.ALERT
 	_repath_timer = 0.0
@@ -260,36 +277,96 @@ func on_alert() -> void:
 
 
 func on_evasion() -> void:
-	if state == State.KO:
+	if _is_out():
 		return
 	state = State.SEARCH
 	_pick_search_point()
 
 
 func on_alert_end() -> void:
-	if state == State.KO:
+	if _is_out():
 		return
 	state = State.PATROL
 	detection = 0.0
 	_go_to(_route[_route_index])
 
 
-func knock_out() -> void:
+## Inconsciente o abatido: en el suelo, sin colisión (las balas no le alcanzan).
+func is_down() -> bool:
+	return state == State.KO or state == State.DEAD
+
+
+func is_dead() -> bool:
+	return state == State.DEAD
+
+
+## Fuera de combate: en el suelo o aturdido por un dardo (no ve, no oye, no reacciona).
+func _is_out() -> bool:
+	return is_down() or state == State.DROWSY
+
+
+func knock_out(duration := KO_TIME) -> void:
 	state = State.KO
-	_ko_timer = KO_TIME
+	_ko_timer = duration
+	_lie_down()
+	_label.text = "Zz"
+	_label.modulate = Color(0.7, 0.8, 1.0)
+
+
+## Recibe un disparo de la pistola del agente. Devuelve un valor de Hit.
+## Dardo: aturdido y dormido al cabo de DROWSY_TIME (al instante si es en la cabeza o
+## ya estaba aturdido). Letal: abatido. Las estadísticas (game.kos / game.kills) se
+## actualizan aquí, solo al pasar de despierto a neutralizado.
+func hit_by_shot(is_dart: bool, headshot: bool) -> int:
+	if is_down():
+		return Hit.NONE
+	var was_awake := state != State.DROWSY
+	if not is_dart:
+		_die()
+		return Hit.KILL
+	if was_awake:
+		game.kos += 1
+	if headshot or not was_awake:
+		_fall_asleep()
+		return Hit.SLEEP
+	state = State.DROWSY
+	_ko_timer = DROWSY_TIME
+	sees_player = false
+	detection = 0.0
+	velocity = Vector3.ZERO
+	cone.clear_cone()
+	game.sfx.play("grunt", -6.0, 1.1)
+	return Hit.DROWSY
+
+
+func _fall_asleep() -> void:
+	knock_out(SLEEP_TIME)
+	game.sfx.play("body_fall", -4.0)
+
+
+func _die() -> void:
+	state = State.DEAD
+	game.kills += 1
+	_lie_down()
+	_label.text = ""
+	game.sfx.play("grunt", -4.0, 0.8)
+	game.sfx.play("body_fall", -4.0)
+
+
+## Común a KO, dormido y abatido: al suelo, sin colisión ni cono de visión.
+func _lie_down() -> void:
 	sees_player = false
 	detection = 0.0
 	velocity = Vector3.ZERO
 	collision_layer = 0
 	collision_mask = 0
+	_visual.rotation.z = 0.0
 	_visual.set_down(true)
 	cone.clear_cone()
-	_label.text = "Zz"
-	_label.modulate = Color(0.7, 0.8, 1.0)
 
 
 func can_be_taken_down_by(p: Node3D) -> bool:
-	if state == State.KO or state == State.ALERT:
+	if is_down() or state == State.ALERT:
 		return false
 	var to := p.global_position - global_position
 	to.y = 0.0
@@ -309,6 +386,19 @@ func _process_ko(delta: float) -> void:
 	_visual.set_down(false)
 	_reported_bodies.clear()
 	investigate(global_position)  # se despierta desconfiado
+
+
+## Aturdido por un dardo: se queda quieto tambaleándose y cae dormido.
+func _process_drowsy(delta: float) -> void:
+	_ko_timer -= delta
+	velocity = Vector3.ZERO
+	var t := DROWSY_TIME - _ko_timer
+	_visual.rotation.z = sin(t * 7.0) * 0.12 * minf(1.0, t * 2.0)
+	_visual.update_pose(delta, 0.0, t > DROWSY_TIME * 0.5, false)
+	_label.text = "~"
+	_label.modulate = Color(0.6, 0.9, 1.0)
+	if _ko_timer <= 0.0:
+		_fall_asleep()
 
 
 func _process_patrol(delta: float) -> void:

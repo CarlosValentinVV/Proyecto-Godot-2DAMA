@@ -36,6 +36,8 @@ const CROUCH_DROP := 0.32
 # Poses del fusil respecto a la columna: [posición, rotación en grados]
 const RIFLE_LOW := [Vector3(0.08, 0.27, -0.2), Vector3(-30, 15, 0)]
 const RIFLE_AIM := [Vector3(0.1, 0.45, -0.16), Vector3(0, 3, 0)]
+# Pistola del agente desenfundada, respecto a la columna (agarre a dos manos).
+const PISTOL_AIM_POS := Vector3(0.03, 0.42, -0.42)
 
 var style: int = Style.GUARD
 var hips: Node3D
@@ -49,6 +51,7 @@ var ankles: Array[Node3D] = []
 var weapon: Node3D
 var muzzle: Node3D
 var scarf_tails: Node3D
+var holstered_pistol: Node3D  # la pistola dentro de la funda (se oculta al desenfundar)
 
 var _suit_mat: StandardMaterial3D  # único por instancia para poder hacer el destello de daño
 var _suit_color := Color.WHITE
@@ -161,6 +164,15 @@ func _dress_agent() -> void:
 	var holster := Weapons.build_holstered_pistol()
 	holster.position = Vector3(0.1, -0.12, 0.0)
 	hip_joints[1].add_child(holster)
+	holstered_pistol = holster.get_node("Pistol")
+
+	# Pistola en la mano (oculta hasta que apunta): cuelga de la columna como el fusil
+	# del guardia y los brazos la sujetan con IK.
+	weapon = Weapons.build_pistol()
+	weapon.position = PISTOL_AIM_POS
+	weapon.visible = false
+	spine.add_child(weapon)
+	muzzle = weapon.get_node("Muzzle")
 
 
 func _dress_guard() -> void:
@@ -194,7 +206,8 @@ func _dress_guard() -> void:
 
 # --- Animación -------------------------------------------------------------
 
-## Actualiza la pose. speed en m/s; aiming solo afecta al guardia (fusil al hombro);
+## Actualiza la pose. speed en m/s; aiming: el guardia se lleva el fusil al hombro y el
+## agente desenfunda la pistola y la sujeta a dos manos;
 ## prone tumba al personaje boca abajo y anima el arrastre (solo lo usa el agente).
 func update_pose(delta: float, speed: float, crouching: bool, aiming := false, prone := false) -> void:
 	_time += delta
@@ -244,6 +257,7 @@ func update_pose(delta: float, speed: float, crouching: bool, aiming := false, p
 		if scarf_tails:
 			var flutter := sin(_time * 11.0) * 0.12 * minf(_amp, 1.0)
 			scarf_tails.rotation = Vector3(-(0.15 + 0.6 * minf(_amp, 1.3)) + flutter, 0, flutter * 0.5)
+		_apply_pistol_pose()
 		_apply_wall_pose(delta)
 
 	_apply_prone_pose()
@@ -254,6 +268,30 @@ func set_wall_press(active: bool, look_side := 0.0) -> void:
 	_wall_active = active
 	if active:
 		_wall_look = look_side
+
+
+## Agente apuntando: torso erguido y pistola al frente sujeta con las dos manos (IK).
+## Se mezcla con la pose de andar según `_aim` (0..1); a partir de 0.5 la pistola pasa
+## de la funda a la mano.
+func _apply_pistol_pose() -> void:
+	var drawn := _aim > 0.5
+	weapon.visible = drawn
+	if holstered_pistol:
+		holstered_pistol.visible = not drawn
+	if _aim < 0.01:
+		return
+	spine.rotation.x = lerpf(spine.rotation.x, -0.05 - 0.12 * _crouch, _aim)
+	spine.rotation.y = lerpf(spine.rotation.y, 0.0, _aim)
+	head.rotation = head.rotation.lerp(Vector3(0.05, 0.0, 0.0), _aim)
+	var rest_s: Array[Quaternion] = [shoulders[0].quaternion, shoulders[1].quaternion]
+	var rest_e: Array[Vector3] = [elbows[0].rotation, elbows[1].rotation]
+	weapon.position = PISTOL_AIM_POS
+	weapon.rotation = Vector3.ZERO
+	_solve_arm(shoulders[1], elbows[1], weapon.transform * Vector3(0, -0.02, 0.06), Vector3(0.7, -0.7, 0.2))
+	_solve_arm(shoulders[0], elbows[0], weapon.transform * Vector3(-0.035, -0.03, 0.07), Vector3(-0.7, -0.7, 0.2))
+	for i in 2:
+		shoulders[i].quaternion = rest_s[i].slerp(shoulders[i].quaternion, _aim)
+		elbows[i].rotation = rest_e[i].lerp(elbows[i].rotation, _aim)
 
 
 ## Espalda pegada al muro, brazos abiertos con las palmas contra él y la cabeza

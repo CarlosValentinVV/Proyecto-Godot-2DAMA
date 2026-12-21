@@ -7,6 +7,9 @@ extends Camera3D
 ##   WALL          el agente está apoyado en una pared: si hay una esquina cerca, la
 ##                 cámara se coloca en ella y muestra lo que hay al otro lado; si no,
 ##                 enfoca al agente de frente desde una posición más baja.
+## En primera persona se ve la pistola en la mano (modelo de vista) con retroceso al disparar.
+
+const Weapons = preload("res://scripts/models/weapon_models.gd")
 
 enum Mode { TOP_DOWN, FIRST_PERSON, WALL }
 
@@ -21,6 +24,8 @@ const MOUSE_SENSITIVITY := 0.0025
 const KEY_LOOK_SPEED := 1.8
 const MAX_PITCH := 1.25
 const CORNER_RANGE := 3.5  # distancia máxima a la esquina para usar la cámara de esquina
+const VIEWMODEL_POS := Vector3(0.17, -0.17, -0.42)
+const KICK_RECOVERY := 9.0
 
 var game  # main.gd
 var target  # player.gd
@@ -30,12 +35,29 @@ var fp_yaw := 0.0
 var fp_pitch := 0.0
 var corner_active := false  # el HUD lo usa para el aviso
 var corner_side := 0.0
+var _viewmodel: Node3D
+var _kick := 0.0
 
 
 func _ready() -> void:
 	fov = TOP_FOV
 	far = 200.0
 	look_at_from_position(OFFSET, Vector3.ZERO, Vector3.UP)
+	_viewmodel = Weapons.build_pistol()
+	_viewmodel.name = "ViewmodelPistol"
+	_viewmodel.position = VIEWMODEL_POS
+	_viewmodel.visible = false
+	add_child(_viewmodel)
+
+
+## Retroceso del arma en primera persona (lo llama pistol.gd al disparar).
+func kick() -> void:
+	_kick = 1.0
+
+
+## Boca del cañón del modelo de vista (origen visual de la trazadora en primera persona).
+func get_viewmodel_muzzle() -> Vector3:
+	return _viewmodel.get_node("Muzzle").global_position
 
 
 func snap_to_target() -> void:
@@ -60,6 +82,7 @@ func set_first_person(enabled: bool) -> void:
 		mode = Mode.TOP_DOWN
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	target.set_model_visible(not enabled)
+	_viewmodel.visible = enabled
 
 
 func _top_basis() -> Basis:
@@ -100,6 +123,10 @@ func _process(delta: float) -> void:
 	basis = Basis(q)
 	fov = lerpf(fov, desired_fov, k)
 	near = 0.05 if mode == Mode.FIRST_PERSON else 0.1
+	# Modelo de vista: retroceso (sube y retrocede) que se recupera enseguida.
+	_kick = maxf(0.0, _kick - KICK_RECOVERY * delta * maxf(_kick, 0.2))
+	_viewmodel.position = VIEWMODEL_POS + Vector3(0.0, 0.02, 0.07) * _kick
+	_viewmodel.rotation = Vector3(0.25 * _kick, 0.0, 0.0)
 
 
 ## Devuelve [posición de cámara, punto al que mira] para el modo pared.

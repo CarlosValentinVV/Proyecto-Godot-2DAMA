@@ -10,7 +10,9 @@ Shift — correr (pasos más ruidosos)
 C / Ctrl — agacharse · Z — tumbarse
 Q — golpear pared (atrae guardias)
 E / Espacio — neutralizar por la espalda
-Rueda — zoom · V — primera persona
+Clic der. / F — apuntar · Clic izq. / Espacio — disparar
+X — dardos tranquilizantes / munición letal
+Rueda — zoom · V — primera persona (clic para disparar)
 Empuja contra un muro — apoyarte (cámara de esquina)
 Esc/P — pausa
 R — reiniciar · H — ocultar ayuda"""
@@ -27,6 +29,7 @@ var _noise: Label
 var _mode_hint: Label
 var _crosshair: Label
 var _card: Label
+var _weapon: Label
 var _message: Label
 var _help: Label
 var _pause: Label
@@ -71,7 +74,7 @@ func _ready() -> void:
 	status.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	status.offset_left = 16
 	status.offset_right = 340
-	status.offset_top = -150
+	status.offset_top = -180
 	status.offset_bottom = -16
 	status.add_child(_label("VIDA", 16, Color(0.7, 1.0, 0.8)))
 	_health_bar = ProgressBar.new()
@@ -91,6 +94,8 @@ func _ready() -> void:
 	status.add_child(_noise)
 	_card = _label("", 16, Color(1.0, 0.9, 0.4))
 	status.add_child(_card)
+	_weapon = _label("", 16, Color.WHITE)
+	status.add_child(_weapon)
 
 	_message = _label("", 22, Color(1.0, 1.0, 0.85), HORIZONTAL_ALIGNMENT_CENTER)
 	root.add_child(_message)
@@ -101,9 +106,9 @@ func _ready() -> void:
 	_help = _label(CONTROLS_TEXT, 14, Color(0.8, 0.85, 0.9), HORIZONTAL_ALIGNMENT_RIGHT)
 	root.add_child(_help)
 	_help.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_help.offset_left = -400
+	_help.offset_left = -440
 	_help.offset_right = -16
-	_help.offset_top = -200
+	_help.offset_top = -260
 	_help.offset_bottom = -16
 	_help.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 
@@ -205,13 +210,29 @@ func _process(delta: float) -> void:
 		_noise.text = "Pasos: RUIDOSOS (%.1f m)" % noise + env_note
 		_noise.add_theme_color_override("font_color", Color(1.0, 0.45, 0.3))
 	_card.text = "Tarjeta de acceso: OBTENIDA" if p.has_keycard else "Tarjeta de acceso: —"
+	# Pistola: munición de cada tipo, con la seleccionada entre corchetes y en su color.
+	var pistol = p.pistol
+	var names: Array = pistol.NAMES
+	var parts: Array[String] = []
+	for i in 2:
+		var txt := "%s %d" % [names[i], pistol.ammo[i]]
+		parts.append("[%s]" % txt if i == pistol.ammo_type else txt.to_lower())
+	_weapon.text = "PISTOLA S-9: %s · %s" % [parts[0], parts[1]]
+	var wcol: Color = pistol.COLORS[pistol.ammo_type]
+	if pistol.ammo[pistol.ammo_type] == 0:
+		wcol = Color(0.6, 0.6, 0.6)
+	_weapon.add_theme_color_override("font_color", wcol)
 
 	_objective.text = game.objective_text()
 
 	var cam = game.camera
 	_crosshair.visible = cam.is_first_person()
+	_crosshair.add_theme_color_override("font_color", wcol)
 	if cam.is_first_person():
-		_mode_hint.text = "PRIMERA PERSONA — ratón o WASD para mirar · V para volver"
+		_mode_hint.text = "PRIMERA PERSONA — ratón o WASD para mirar · clic izq. disparar · V para volver"
+	elif pistol.aiming:
+		var locked: String = " · OBJETIVO FIJADO" if pistol.aim_target != null else ""
+		_mode_hint.text = "APUNTANDO (%s)%s — clic izq./Espacio disparar · X cambiar munición" % [String(names[pistol.ammo_type]).to_lower(), locked]
 	elif p.is_wall_pressing:
 		_mode_hint.text = "APOYADO EN LA PARED — %s · Q golpear · aléjate del muro para soltarte" % ("esquina a la vista" if cam.corner_active else "desplázate de lado")
 	else:

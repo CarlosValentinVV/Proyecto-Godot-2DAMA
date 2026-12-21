@@ -17,6 +17,14 @@ const ACTIONS := {
 	"pause": [KEY_ESCAPE, KEY_P],
 	"help": [KEY_H],
 	"first_person": [KEY_V],
+	"aim": [KEY_F],
+	"switch_ammo": [KEY_X],
+}
+
+## Acciones con botones del ratón (apuntar al cursor y disparar).
+const MOUSE_ACTIONS := {
+	"aim_mouse": [MOUSE_BUTTON_RIGHT],
+	"fire": [MOUSE_BUTTON_LEFT],
 }
 
 
@@ -29,3 +37,11 @@ static func setup() -> void:
 			var ev := InputEventKey.new()
 			ev.physical_keycode = keycode
 			InputMap.action_add_event(action_name, ev)
+	for action_name in MOUSE_ACTIONS:
+		if InputMap.has_action(action_name):
+			continue
+		InputMap.add_action(action_name)
+		for button in MOUSE_ACTIONS[action_name]:
+			var mev := InputEventMouseButton.new()
+			mev.button_index = button
+			InputMap.action_add_event(action_name, mev)
