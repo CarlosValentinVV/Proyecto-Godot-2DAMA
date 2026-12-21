@@ -1,8 +1,9 @@
 extends SceneTree
 ## Test de humo sin ventana. Ejecutar desde la raíz del proyecto:
 ##   godot --headless --path . --fixed-fps 60 -s res://tests/smoke_test.gd
-## Comprueba que la escena carga, que la neutralización funciona y que un
-## guardia detecta al jugador si se planta delante de él. Sale con código 1 si falla.
+## Comprueba que la escena carga, que la neutralización funciona, que un guardia detecta
+## al jugador si se planta delante de él, el apoyo en la pared (también en diagonal) y la
+## pistola (dardo -> aturdido -> dormido, bala letal, munición). Sale con código 1 si falla.
 
 var main
 var frame := 0
@@ -76,6 +77,8 @@ func _process(_delta: float) -> bool:
 		240:
 			_check(main.alert.phase == 1, "plantarse delante de un guardia provoca ALERTA")
 			_check(main.alert.alert_count == 1, "se contabiliza una alerta")
+			# A partir de aquí los guardias en alerta disparan: que el agente aguante el test.
+			main.player.health = 99999.0
 			print("[smoke] Apoyarse en la pared")
 			main.player.global_position = Vector3(3, 0, 39)  # junto al muro oeste, zona de inicio
 			Input.action_press("move_left")
@@ -90,7 +93,53 @@ func _process(_delta: float) -> bool:
 			_check(main.player.get_eye_position().y > 1.5, "la cámara va a la altura de los ojos")
 			main.camera.set_first_person(false)
 			_check(not main.camera.is_first_person() and main.player._visual.visible, "se vuelve a la vista cenital")
-		300:
+			print("[smoke] Apoyarse en la pared empujando en diagonal")
+			main.player._exit_wall_press()
+			main.player.global_position = Vector3(3, 0, 35)  # muro oeste, celda (1, 17)
+			Input.action_press("move_left")
+			Input.action_press("move_up")
+		350:
+			_check(main.player.is_wall_pressing, "empujar en diagonal contra el muro también apoya al agente")
+			_check(main.player.wall_normal.is_equal_approx(Vector3(1, 0, 0)), "en diagonal se elige el muro correcto")
+			Input.action_release("move_left")
+			Input.action_release("move_up")
+			main.player._exit_wall_press()
+			print("[smoke] Pistola: dardo tranquilizante")
+			main.guards[3].global_position = Vector3(49, 0, 43)  # franja sur, celda (24, 21)
+			main.player.global_position = Vector3(41, 0, 43)  # celda (20, 21), 8 m al oeste
+		352:
+			var pl = main.player
+			var ga = main.guards[3]
+			var kos_before: int = main.kos
+			var origin: Vector3 = pl.pistol._gun_origin()
+			var chest: Vector3 = ga.global_position + Vector3(0, 1.15, 0)
+			var result: int = pl.pistol.fire(origin, (chest - origin).normalized(), ga)
+			_check(result == 1 and ga.state == 5, "un dardo deja al guardia aturdido (DROWSY)")
+			_check(main.kos == kos_before + 1, "el dardo cuenta como guardia neutralizado")
+			_check(pl.pistol.ammo[0] == 5 and pl.pistol.shots_fired == 1, "se gasta un dardo")
+		460:
+			_check(main.guards[3].state == 4, "el guardia aturdido cae dormido (KO)")
+			print("[smoke] Pistola: munición letal")
+			main.guards[4].global_position = Vector3(49, 0, 43)
+		462:
+			var pl = main.player
+			var gb = main.guards[4]
+			pl.pistol.ammo_type = 1
+			var origin: Vector3 = pl.pistol._gun_origin()
+			var chest: Vector3 = gb.global_position + Vector3(0, 1.15, 0)
+			var result: int = pl.pistol.fire(origin, (chest - origin).normalized(), gb)
+			_check(result == 3 and gb.state == 6 and gb.is_down(), "una bala letal abate al guardia (DEAD)")
+			_check(main.kills == 1 and pl.pistol.ammo[1] == 5, "se cuenta la baja y se gasta una bala")
+			_check(gb.hit_by_shot(true, false) == 0, "un guardia abatido no reacciona a más disparos")
+			print("[smoke] Pistola: apuntar y recoger munición")
+			pl.global_position = Vector3(3, 0, 19)  # caja de dardos del almacén, celda (1, 9)
+			Input.action_press("aim")
+		466:
+			var pl = main.player
+			_check(pl.pistol.aiming and pl.pistol.aim_mode == 2, "mantener F apunta con la pistola")
+			_check(pl.pistol.ammo[0] == 9 and main.ammo_pickups.size() == 2, "recoger la caja suma 4 dardos")
+			Input.action_release("aim")
+		470:
 			if failures.is_empty():
 				print("[smoke] TODO CORRECTO")
 				quit(0)

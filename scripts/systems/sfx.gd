@@ -30,6 +30,15 @@ func _ready() -> void:
 	_streams["crane"] = _make([[70.0, 0.25], [55.0, 0.3]], 0.4, "thump")
 	_streams["elevator"] = _make([[220.0, 0.2], [330.0, 0.2], [440.0, 0.35]], 0.25, "sine")
 	_streams["hum"] = _make_hum()
+	# Pistola: disparo silenciado (soplido grave), dardo (más agudo y suave), impacto
+	# metálico, percutor en vacío, cambio de munición, quejido y cuerpo que cae.
+	_streams["pistol"] = _make([[1.0, 0.11]], 0.7, "puff")
+	_streams["dart"] = _make([[1.0, 0.07]], 0.45, "hiss")
+	_streams["impact"] = _make([[1150.0, 0.07]], 0.3, "metal")
+	_streams["empty"] = _make([[1900.0, 0.025]], 0.25, "square")
+	_streams["switch"] = _make([[1300.0, 0.02], [0.0, 0.03], [950.0, 0.025]], 0.2, "square")
+	_streams["grunt"] = _make([[170.0, 0.08], [130.0, 0.14]], 0.22, "square")
+	_streams["body_fall"] = _make([[65.0, 0.22]], 0.8, "thump")
 
 
 ## segments: lista de [frecuencia, duración]. Frecuencia 0 = silencio (o ruido en "noise").
@@ -73,6 +82,10 @@ func _make(segments: Array, volume: float, wave: String) -> AudioStreamWAV:
 				"metal":
 					# Dos parciales inarmónicos que se apagan rápido (chapa metálica).
 					s = (sin(TAU * freq * t) + 0.6 * sin(TAU * freq * 2.76 * t)) * pow(env, 4.0)
+				"puff":
+					# Ruido filtrado con ataque instantáneo y caída rápida (disparo silenciado).
+					low = lerpf(low, rng.randf_range(-1.0, 1.0), 0.35)
+					s = low * 2.5 * pow(env, 3.0)
 			var v := int(clampf(s * volume * (0.4 + 0.6 * env), -1.0, 1.0) * 32767.0)
 			data.encode_s16(start + i * 2, v)
 	var wav := AudioStreamWAV.new()

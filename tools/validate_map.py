@@ -4,7 +4,7 @@ Uso (desde la raíz del proyecto):  python tools/validate_map.py
 
 Comprueba: filas de igual longitud, existencia de P/K/D/E, que la tarjeta se alcanza
 con la puerta cerrada, que el montacargas SOLO se alcanza con la puerta abierta, y que
-los puntos de patrulla y las cámaras están bien colocados. Sale con código 1 si falla.
+los puntos de patrulla, las cámaras y las cajas de munición están bien colocados. Sale con código 1 si falla.
 """
 import re
 import sys
@@ -65,6 +65,12 @@ if not errors:
     for x, y in re.findall(r"Vector2i\((\d+),\s*(\d+)\)", cams_block):
         if rows[int(y)][int(x)] != "#":
             errors.append(f"la cámara en ({x}, {y}) no está sobre un muro")
+    ammo_block = re.search(r"const AMMO_PICKUPS := \[(.*?)\n\]", text, re.S)
+    if ammo_block:
+        for x, y in re.findall(r"Vector2i\((\d+),\s*(\d+)\)", ammo_block.group(1)):
+            c = (int(x), int(y))
+            if rows[c[1]][c[0]] in SOLID or c not in opened:
+                errors.append(f"caja de munición {c} en '{rows[c[1]][c[0]]}' o inalcanzable")
 
 print(f"Mapa {W}x{H}")
 if errors:

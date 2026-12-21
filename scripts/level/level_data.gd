@@ -100,3 +100,11 @@ const CATWALK_NOISE_FACTOR := 1.4
 
 ## Montacargas: segundos que hay que aguantar en la plataforma (se pausa con alerta).
 const ELEVATOR_TIME := 12.0
+
+## Cajas de munición para la pistola. "type": 0 = dardos tranquilizantes, 1 = letal.
+## Deben estar en celdas transitables (lo comprueba tools/validate_map.py).
+const AMMO_PICKUPS := [
+	{"cell": Vector2i(1, 9), "type": 0, "amount": 4},  # almacén oeste
+	{"cell": Vector2i(32, 7), "type": 0, "amount": 4},  # sala de control, rincón sur
+	{"cell": Vector2i(32, 15), "type": 1, "amount": 6},  # maquinaria
+]

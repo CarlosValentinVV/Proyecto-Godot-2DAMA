@@ -3,10 +3,14 @@ extends CharacterBody3D
 ## Controles: WASD/flechas mover, Shift correr, C/Ctrl agacharse, Z tumbarse,
 ## Q golpear una pared cercana (atrae guardias), E/Espacio neutralizar por la espalda,
 ## V vista en primera persona (el agente se queda quieto y se mira con ratón/WASD).
+## Pistola (ver pistol.gd): clic derecho / F apuntar, clic izquierdo / Espacio disparar,
+## X cambiar entre dardos tranquilizantes y munición letal.
 ##
-## Apoyarse en la pared: seguir empujando contra un muro alto ~0.25 s pone al agente
-## de espaldas a él. Entonces solo se desplaza a lo largo del muro (se detiene en el
-## borde) y la cámara se sitúa en la esquina cercana. Alejarse del muro lo suelta.
+## Apoyarse en la pared: seguir empujando contra un muro alto WALL_PRESS_TIME s pone al
+## agente de espaldas a él (también empujando en diagonal). Entonces solo se desplaza a lo
+## largo del muro (se detiene en el borde) y la cámara se sitúa en la esquina cercana.
+## Alejarse del muro lo suelta. El contacto se comprueba con rayos, no con las colisiones
+## de move_and_slide (que no se informan en todos los fotogramas al empujar quieto).
 ##
 ## Posturas:
 ##   STAND   4 m/s (7 m/s corriendo). Pasos audibles (radio 3.5 m; 7 m corriendo).
@@ -21,6 +25,7 @@ signal died
 signal footstep(radius: float)
 
 const HumanoidModel = preload("res://scripts/models/humanoid_model.gd")
+const Pistol = preload("res://scripts/player/pistol.gd")
 
 enum Stance { STAND, CROUCH, PRONE }
 
@@ -47,10 +52,18 @@ const STEP_NOISE_PRONE := 0.0
 const KNOCK_NOISE_RADIUS := 10.0
 
 # Apoyarse en la pared: empujar contra un muro alto durante WALL_PRESS_TIME lo activa.
-const WALL_PRESS_TIME := 0.25
+const WALL_PRESS_TIME := 0.2
 const WALL_SIDESTEP_SPEED := 2.2
 const WALL_SIDESTEP_SPEED_CROUCH := 1.3
 const STEP_NOISE_WALL := 1.5  # desplazarse de pie pegado a la pared es más discreto
+const PLAYER_RADIUS := 0.35
+const WALL_CONTACT_GAP := 0.2  # holgura entre la cápsula y el muro para contar como contacto
+const WALL_PUSH_MIN := 0.6  # componente mínima del input hacia el muro (0.707 en diagonal)
+const WALL_RAY_SPREAD := 0.12  # separación lateral de los 3 rayos (salvan rendijas de 0.1 m)
+const WALL_BEHIND_LENGTH := 0.8
+# Apuntando con clic derecho el agente se desplaza despacio (con F se queda quieto).
+const AIM_SPEED := 1.6
+const AIM_SPEED_CROUCH := 1.1
 const MAX_HEALTH := 100.0
 const REGEN_DELAY := 6.0
 const REGEN_RATE := 3.0
@@ -78,6 +91,7 @@ var _step_count := 0
 var _since_damage := 99.0
 var _visual  # humanoid_model.gd (estilo AGENT)
 var _collision: CollisionShape3D
+var pistol  # pistol.gd (munición, apuntado y disparos)
 
 
 func _ready() -> void:
@@ -85,6 +99,11 @@ func _ready() -> void:
 	collision_layer = 4  # capa 3: jugador
 	collision_mask = 1 | 2 | 8  # mundo, cobertura, guardias
 	_build_visual()
+	pistol = Pistol.new()
+	pistol.name = "Pistol"
+	pistol.game = game
+	pistol.player = self
+	add_child(pistol)
 
 
 func _build_visual() -> void:
@@ -106,6 +125,7 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector3.ZERO
 		is_moving = false
 		is_running = false
+		pistol.cancel()
 		if not is_dead:
 			_visual.update_pose(delta, 0.0, is_crouching, false, is_prone)
 		return
@@ -126,16 +146,22 @@ func _physics_process(delta: float) -> void:
 	if first_person:
 		rotation.y = game.camera.fp_yaw  # el cuerpo gira con la mirada
 
-	if is_wall_pressing:
+	pistol.update_state(first_person)
+	if pistol.aiming:
+		_exit_wall_press()  # apuntar despega al agente de la pared
+		_process_aim_move(dir, delta)
+	elif is_wall_pressing:
 		_process_wall_press(dir, delta)
 	else:
 		_process_free_move(dir, delta)
 
 	_update_footsteps(delta)
+	pistol.tick(delta, first_person)
 
 	if Input.is_action_just_pressed("knock"):
 		_knock()
-	if Input.is_action_just_pressed("takedown"):
+	# Apuntando, Espacio/E disparan (lo gestiona pistol.gd) en lugar de neutralizar.
+	if Input.is_action_just_pressed("takedown") and not pistol.aiming:
 		if stance == Stance.PRONE:
 			game.show_message("Levántate para neutralizar a un guardia", 1.5)
 		else:
@@ -196,6 +222,10 @@ func _update_collision_shape() -> void:
 		_collision.position = Vector3(0, 0.85, 0)
 
 
+func is_changing_stance() -> bool:
+	return _transition_timer > 0.0
+
+
 func _current_speed() -> float:
 	match stance:
 		Stance.CROUCH:
@@ -227,38 +257,60 @@ func _process_free_move(dir: Vector3, delta: float) -> void:
 
 ## Si el jugador sigue empujando contra un muro alto, al cabo de WALL_PRESS_TIME
 ## se apoya de espaldas en él.
+##
+## Antes se usaban las colisiones de move_and_slide, pero al empujar quieto contra un
+## muro no siempre se informan (y un solo fotograma sin colisión reiniciaba la cuenta),
+## y además solo valía empujar casi en perpendicular. Ahora se lanzan rayos cortos en la
+## dirección del input (por ejes, porque los muros siguen la rejilla) y el contador no se
+## reinicia de golpe por un fotograma suelto.
 func _check_wall_contact(dir: Vector3, delta: float) -> void:
-	if stance == Stance.PRONE or not is_moving:
+	if stance == Stance.PRONE or not is_moving or _transition_timer > 0.0:
 		_press_timer = 0.0
 		return
-	var d := dir.normalized()
-	var pushing := Vector3.ZERO
-	for i in get_slide_collision_count():
-		var col := get_slide_collision(i)
-		var collider = col.get_collider()
-		if not (collider is CollisionObject3D) or (collider.collision_layer & 1) == 0:
-			continue  # solo muros, pilas altas y puerta (capa 1), no cajas bajas
-		var n := col.get_normal()
-		n.y = 0.0
-		if n.length() < 0.5:
-			continue
-		n = _axis_align(n)
-		if d.dot(n) < -0.75:
-			pushing = n
-			break
-	if pushing != Vector3.ZERO:
+	var n := _pushed_wall_normal(dir.normalized())
+	if n != Vector3.ZERO:
 		_press_timer += delta
 		if _press_timer >= WALL_PRESS_TIME:
-			_enter_wall_press(pushing)
+			_enter_wall_press(n)
 	else:
-		_press_timer = 0.0
+		_press_timer = maxf(0.0, _press_timer - delta * 2.0)
 
 
-## Los muros del nivel siguen la rejilla: redondeamos la normal al eje dominante.
-func _axis_align(n: Vector3) -> Vector3:
-	if absf(n.x) >= absf(n.z):
-		return Vector3(signf(n.x), 0.0, 0.0)
-	return Vector3(0.0, 0.0, signf(n.z))
+## Normal del muro alto contra el que empuja el input `d` (normalizado), o ZERO.
+## Se prueban los dos ejes del input (el dominante primero) para admitir diagonales.
+## Hace falta que acierten al menos 2 de los 3 rayos: así no se activa con el centro
+## del agente ya pasado el borde del muro (evita entrar y salir en bucle en las esquinas).
+func _pushed_wall_normal(d: Vector3) -> Vector3:
+	var candidates: Array[Vector3] = []
+	if absf(d.x) >= WALL_PUSH_MIN:
+		candidates.append(Vector3(signf(d.x), 0.0, 0.0))
+	if absf(d.z) >= WALL_PUSH_MIN:
+		candidates.append(Vector3(0.0, 0.0, signf(d.z)))
+	if candidates.size() == 2 and absf(d.z) > absf(d.x):
+		candidates.reverse()
+	for into: Vector3 in candidates:
+		if _wall_ray_hits(global_position + Vector3.UP, into, PLAYER_RADIUS + WALL_CONTACT_GAP) >= 2:
+			return -into
+	return Vector3.ZERO
+
+
+## Cuenta cuántos de tres rayos paralelos (separados WALL_RAY_SPREAD a lo largo del muro)
+## chocan con un muro alto (capa 1: muros, pilas altas, tuberías, máquinas, puerta
+## cerrada) en la dirección `into`. Se usan tres y no uno para no colarse por las
+## rendijas de 0.1-0.2 m que hay entre máquinas o pilas de cajas contiguas.
+func _wall_ray_hits(origin: Vector3, into: Vector3, length: float) -> int:
+	var space := get_world_3d().direct_space_state
+	var side := Vector3(-into.z, 0.0, into.x)
+	var hits := 0
+	for k: float in [0.0, -WALL_RAY_SPREAD, WALL_RAY_SPREAD]:
+		var o := origin + side * k
+		var q := PhysicsRayQueryParameters3D.create(o, o + into * length, 1)
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty():
+			var n: Vector3 = hit["normal"]
+			if n.dot(-into) > 0.7:
+				hits += 1
+	return hits
 
 
 func _enter_wall_press(n: Vector3) -> void:
@@ -317,8 +369,31 @@ func _process_wall_press(dir: Vector3, delta: float) -> void:
 
 
 func _wall_behind(origin: Vector3) -> bool:
-	var q := PhysicsRayQueryParameters3D.create(origin, origin - wall_normal * 0.8, 1)
-	return not get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+	return _wall_ray_hits(origin, -wall_normal, WALL_BEHIND_LENGTH) > 0
+
+
+## Apuntando: con clic derecho se desplaza despacio mirando al cursor; con F se queda
+## quieto y WASD solo gira al agente (como apuntar en los clásicos del género).
+func _process_aim_move(dir: Vector3, delta: float) -> void:
+	is_running = false
+	var mouse_aim: bool = pistol.aim_mode == Pistol.AimMode.MOUSE
+	if mouse_aim:
+		is_moving = dir.length() > 0.1
+		velocity = dir * (AIM_SPEED_CROUCH if stance == Stance.CROUCH else AIM_SPEED)
+	else:
+		is_moving = false
+		velocity = Vector3.ZERO
+	move_and_slide()
+	global_position.y = 0.0
+	var face_dir := dir
+	if mouse_aim:
+		var aim_point: Vector3 = pistol.aim_point
+		face_dir = aim_point - global_position
+		face_dir.y = 0.0
+	if face_dir.length() > 0.1:
+		var target_yaw := atan2(-face_dir.x, -face_dir.z)
+		var sharp := 18.0 if mouse_aim else 7.0
+		rotation.y = lerp_angle(rotation.y, target_yaw, 1.0 - exp(-sharp * delta))
 
 
 # --- Primera persona -------------------------------------------------------
@@ -338,6 +413,11 @@ func get_eye_position() -> Vector3:
 func set_model_visible(value: bool) -> void:
 	_visual.visible = value
 
+
+## Boca del cañón de la pistola desenfundada (para el láser y las trazadoras).
+func get_pistol_muzzle() -> Vector3:
+	return _visual.get_muzzle_position()
+
 # --- Pasos -----------------------------------------------------------------
 
 ## Radio del ruido que hace cada paso con la postura/velocidad actuales.
@@ -352,8 +432,8 @@ func _base_step_noise() -> float:
 			return STEP_NOISE_CROUCH
 		Stance.PRONE:
 			return STEP_NOISE_PRONE
-	if is_wall_pressing:
-		return STEP_NOISE_WALL
+	if is_wall_pressing or pistol.aiming:
+		return STEP_NOISE_WALL  # pegado al muro o avanzando despacio con el arma en alto
 	return STEP_NOISE_RUN if is_running else STEP_NOISE_WALK
 
 
@@ -386,7 +466,7 @@ func _footstep() -> void:
 		Stance.STAND:
 			if is_running:
 				game.sfx.play("step_run", -2.0, pitch)
-			elif is_wall_pressing:
+			elif is_wall_pressing or pistol.aiming:
 				game.sfx.play("step", -13.0, pitch)
 			else:
 				game.sfx.play("step", -6.0, pitch)
@@ -409,7 +489,7 @@ func _update_visual(delta: float) -> void:
 	# La animación usa la velocidad real (tras chocar con paredes), no la pedida.
 	var real := get_real_velocity()
 	var speed := Vector2(real.x, real.z).length()
-	_visual.update_pose(delta, speed, is_crouching, false, is_prone)
+	_visual.update_pose(delta, speed, is_crouching, pistol.aiming, is_prone)
 	# Apoyado en la pared, la cabeza mira hacia el lado de la esquina (derecha = +1).
 	var look_side := 0.0
 	if is_wall_pressing:

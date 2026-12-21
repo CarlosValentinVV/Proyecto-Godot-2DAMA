@@ -79,11 +79,20 @@ func _draw() -> void:
 	# Tarjeta (si sigue en el suelo)
 	if game.keycard_node != null:
 		draw_circle(_to_radar(game.keycard_node.global_position, pp, s), 4.0, Color(1.0, 0.9, 0.2))
+	# Cajas de munición
+	for entry in game.ammo_pickups:
+		var node: Node3D = entry["node"]
+		var acol: Color = game.AMMO_COLORS[entry["type"]]
+		draw_rect(Rect2(_to_radar(node.global_position, pp, s) - Vector2(2.5, 2.5), Vector2(5, 5)), acol)
 
-	# Guardias y cámaras
+	# Guardias y cámaras (gris: inconsciente o dormido; oscuro: abatido)
 	for g in game.guards:
 		var gp := _to_radar(g.global_position, pp, s)
-		var gcol := Color(0.5, 0.5, 0.6) if g.state == 4 else Color(1.0, 0.25, 0.2)
+		var gcol := Color(1.0, 0.25, 0.2)
+		if g.is_dead():
+			gcol = Color(0.25, 0.25, 0.3)
+		elif g.is_down():
+			gcol = Color(0.5, 0.5, 0.6)
 		draw_circle(gp, 4.0, gcol)
 	for c in game.cameras:
 		draw_rect(Rect2(_to_radar(c.global_position, pp, s) - Vector2(3, 3), Vector2(6, 6)), Color(1.0, 0.5, 0.2))

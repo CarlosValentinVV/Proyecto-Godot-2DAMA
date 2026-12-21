@@ -16,6 +16,7 @@ const FurnaceHazards = preload("res://scripts/level/furnace_hazards.gd")
 
 const PICKUP_RADIUS := 1.3
 const DOOR_RADIUS := 3.0
+const AMMO_COLORS := [Color(0.35, 1.0, 0.75), Color(1.0, 0.45, 0.15)]  # dardos, letal
 
 ## Las variables no llevan tipo nativo a propósito: los demás scripts acceden a
 ## métodos propios (game.level.find_path, game.player.is_crouching...).
@@ -28,10 +29,12 @@ var hud
 var hazards
 var guards: Array = []
 var cameras: Array = []
-var kos := 0
+var kos := 0  # guardias neutralizados (golpe o dardo)
+var kills := 0  # guardias abatidos con munición letal
 var elapsed := 0.0
 var game_over := false
 var keycard_node: Node3D
+var ammo_pickups: Array = []  # [{node, type, amount}] cajas de munición que siguen en el suelo
 var _hint_cooldown := 0.0
 # Montacargas: progreso de la espera en la plataforma y estado de la salida.
 var elevator_progress := 0.0
@@ -89,6 +92,7 @@ func _ready() -> void:
 	camera.make_current()
 
 	_spawn_keycard()
+	_spawn_ammo_pickups()
 	player.died.connect(_on_player_died)
 	alert.phase_changed.connect(_on_phase_changed)
 
@@ -135,6 +139,7 @@ func _update_objectives() -> void:
 			keycard_node = null
 			sfx.play("pickup")
 			show_message("Tarjeta de acceso obtenida. La puerta de seguridad está al final del pasillo de vapor.", 3.5)
+	_update_ammo_pickups(pp)
 
 	if not level.door_open and pp.distance_to(level.door_position()) < DOOR_RADIUS:
 		if player.has_keycard:
@@ -208,6 +213,62 @@ func _spawn_keycard() -> void:
 	keycard_node.add_child(glow)
 
 
+## Cajas de munición definidas en LevelData.AMMO_PICKUPS (verde = dardos, naranja = letal).
+func _spawn_ammo_pickups() -> void:
+	for data in LevelData.AMMO_PICKUPS:
+		var type: int = data["type"]
+		var node := Node3D.new()
+		node.name = "Ammo"
+		add_child(node)
+		node.global_position = level.cell_to_world(data["cell"]) + Vector3(0, 0.35, 0)
+		var color: Color = AMMO_COLORS[type]
+		var box := MeshInstance3D.new()
+		var mesh := BoxMesh.new()
+		mesh.size = Vector3(0.45, 0.22, 0.3)
+		box.mesh = mesh
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.2, 0.22, 0.18)
+		box.material_override = m
+		node.add_child(box)
+		var band := MeshInstance3D.new()
+		var band_mesh := BoxMesh.new()
+		band_mesh.size = Vector3(0.47, 0.06, 0.32)
+		band.mesh = band_mesh
+		var bm := StandardMaterial3D.new()
+		bm.albedo_color = color
+		bm.emission_enabled = true
+		bm.emission = color
+		bm.emission_energy_multiplier = 1.2
+		band.material_override = bm
+		node.add_child(band)
+		var glow := OmniLight3D.new()
+		glow.light_color = color
+		glow.light_energy = 0.5
+		glow.omni_range = 1.8
+		node.add_child(glow)
+		ammo_pickups.append({"node": node, "type": type, "amount": int(data["amount"])})
+
+
+func _update_ammo_pickups(pp: Vector3) -> void:
+	var t := get_process_delta_time()
+	for i in range(ammo_pickups.size() - 1, -1, -1):
+		var entry: Dictionary = ammo_pickups[i]
+		var node: Node3D = entry["node"]
+		node.rotate_y(t * 1.5)
+		var np := node.global_position
+		if pp.distance_to(Vector3(np.x, 0, np.z)) > PICKUP_RADIUS:
+			continue
+		var type: int = entry["type"]
+		var added: int = player.pistol.add_ammo(type, entry["amount"])
+		if added <= 0:
+			continue  # cargador lleno: la caja se queda para más tarde
+		node.queue_free()
+		ammo_pickups.remove_at(i)
+		sfx.play("pickup", -4.0, 1.2)
+		var label := "dardos tranquilizantes" if type == 0 else "balas"
+		show_message("+%d %s" % [added, label], 2.0)
+
+
 # --- Fin de partida --------------------------------------------------------
 
 func _on_player_died() -> void:
@@ -232,7 +293,7 @@ func _end_game(success: bool) -> void:
 	sfx.play("clear" if success else "fail")
 	var minutes := int(elapsed) / 60
 	var seconds := int(elapsed) % 60
-	var stats := "Tiempo: %02d:%02d\nAlertas: %d\nGuardias neutralizados: %d" % [minutes, seconds, alert.alert_count, kos]
+	var stats := "Tiempo: %02d:%02d\nAlertas: %d\nGuardias neutralizados: %d\nGuardias abatidos: %d\nDisparos: %d" % [minutes, seconds, alert.alert_count, kos, kills, player.pistol.shots_fired]
 	if success:
 		stats += "\n\nRango: %s" % _rank()
 	hud.show_end(success, stats)
@@ -240,17 +301,24 @@ func _end_game(success: bool) -> void:
 	get_tree().create_timer(0.6).timeout.connect(func(): get_tree().paused = true)
 
 
-## Rango final: premia no ser visto y no usar la fuerza.
+## Rango final: premia no ser visto y no usar la fuerza. Las bajas letales limitan el
+## rango: con alguna, como mucho LINCE; con 4 o más, como mucho SOLDADO.
 func _rank() -> String:
-	if alert.alert_count == 0 and kos == 0:
-		return "FANTASMA (sin alertas ni bajas)"
-	if alert.alert_count == 0:
-		return "SOMBRA (sin alertas)"
-	if alert.alert_count <= 2:
-		return "LINCE"
-	if alert.alert_count <= 5:
-		return "SOLDADO"
-	return "NOVATO"
+	var ranks := ["FANTASMA (sin alertas ni bajas)", "SOMBRA (sin alertas)", "LINCE", "SOLDADO", "NOVATO"]
+	var r := 4
+	if alert.alert_count == 0 and kos == 0 and kills == 0:
+		r = 0
+	elif alert.alert_count == 0:
+		r = 1
+	elif alert.alert_count <= 2:
+		r = 2
+	elif alert.alert_count <= 5:
+		r = 3
+	if kills >= 4:
+		r = maxi(r, 3)
+	elif kills > 0:
+		r = maxi(r, 2)
+	return ranks[r]
 
 func show_message(text: String, duration := 2.5) -> void:
 	if hud:
@@ -301,7 +369,7 @@ func spawn_noise_ring(pos: Vector3, radius: float) -> void:
 
 
 ## Trazo breve de un disparo (caja fina emisiva que desaparece enseguida).
-func spawn_tracer(from: Vector3, to: Vector3) -> void:
+func spawn_tracer(from: Vector3, to: Vector3, color := Color(1.0, 0.9, 0.4)) -> void:
 	var length := from.distance_to(to)
 	if length < 0.1:
 		return
@@ -311,12 +379,35 @@ func spawn_tracer(from: Vector3, to: Vector3) -> void:
 	mi.mesh = box
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_color = Color(1.0, 0.9, 0.4)
+	m.albedo_color = color
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	mi.look_at_from_position((from + to) * 0.5, to, Vector3.UP)
 	get_tree().create_timer(0.07).timeout.connect(mi.queue_free)
+
+
+## Chispa de un impacto de bala o dardo: esfera emisiva que se encoge y desaparece.
+func spawn_impact(pos: Vector3, color: Color) -> void:
+	var mi := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.12
+	sphere.height = 0.24
+	sphere.radial_segments = 8
+	sphere.rings = 4
+	mi.mesh = sphere
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = color.lerp(Color.WHITE, 0.4)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	mi.global_position = Vector3(pos.x, maxf(pos.y, 0.05), pos.z)
+	var tw := mi.create_tween().set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3.ONE * 0.2, 0.25)
+	tw.tween_property(m, "albedo_color:a", 0.0, 0.25)
+	tw.chain().tween_callback(mi.queue_free)
 
 
 ## Interior del alto horno: penumbra cálida (el resplandor del metal fundido y los focos

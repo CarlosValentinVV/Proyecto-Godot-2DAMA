@@ -1,6 +1,6 @@
 # AGENTS.md — Nota de traspaso para la siguiente IA
 
-Última actualización: 2026-12-20 (sesión 6: nuevo nivel "Alto Horno de Kestrel" con foso, vapor, grúa, maquinaria y montacargas).
+Última actualización: 2026-12-21 (sesión 7: apoyo en la pared arreglado y pistola con dardos tranquilizantes y munición letal).
 
 ## 1. Descripción general y objetivos
 **"Operación Sombra Silenciosa"** es un prototipo **original** de sigilo en 3D con cámara
@@ -9,7 +9,8 @@ conos de visión, detección gradual, fases de alerta/evasión, agacharse tras c
 ruido y distracciones. No usa nombres, personajes, música ni recursos de terceros.
 
 - Protagonista: agente "Grulla" (traje de infiltración azul petróleo, pañuelo naranja
-  con colas al viento, gafas de visión nocturna, pistola en el muslo y cuchillo al pecho).
+  con colas al viento, gafas de visión nocturna, pistola S-9 silenciada en el muslo —que
+  ahora se puede usar, con dardos o munición letal— y cuchillo al pecho).
 - Nivel único: **Alto Horno de Kestrel**, una fundición ficticia inspirada en la
   ambientación de las fases de alto horno de los clásicos (pasarelas sobre metal fundido,
   vapor, grúas, montacargas) con trazado propio. Sustituyó al antiguo "Depósito Kestrel"
@@ -17,8 +18,8 @@ ruido y distracciones. No usa nombres, personajes, música ni recursos de tercer
 - Misión: (1) robar la tarjeta de acceso de la sala de control NE → (2) abrir la puerta de
   seguridad al final del pasillo de vapor (NO) → (3) subir al montacargas y aguantar 12 s
   encima (se detiene con alerta activa y se cancela si te bajas).
-- Al terminar se muestra tiempo, nº de alertas, guardias neutralizados y un rango
-  (FANTASMA > SOMBRA > LINCE > SOLDADO > NOVATO).
+- Al terminar se muestra tiempo, nº de alertas, guardias neutralizados y abatidos, disparos
+  y un rango (FANTASMA > SOMBRA > LINCE > SOLDADO > NOVATO; las bajas letales lo limitan).
 
 ## 2. Tecnología y motivo
 - **Godot 4.7 + GDScript**, renderizador **GL Compatibility**, física **Jolt**.
@@ -38,25 +39,26 @@ scenes/main.tscn              Único nodo raíz -> scripts/main.gd
 scenes/model_gallery.tscn     Galería para revisar modelos -> scripts/tools/model_gallery.gd
 scripts/
   main.gd                     "game": crea todo, objetivos, victoria/derrota, rango, trazadoras
-  level/level_data.gd         MAPA ASCII, guardias, cámaras, focos, grúa y parámetros de peligros <- editar aquí el nivel
+  level/level_data.gd         MAPA ASCII, guardias, cámaras, focos, grúa, cajas de munición y peligros <- editar aquí el nivel
   level/level_builder.gd      Genera geometría + utilidades de rejilla + A* + puerta + esquinas
   level/furnace_hazards.gd    Vapor, grúa, maquinaria, metal fundido (animación, daño, ruido, sombra)
-  player/player.gd            Posturas (de pie/agachado/tumbado), pasos con ruido, golpe en pared, vida
+  player/player.gd            Posturas (de pie/agachado/tumbado), pasos con ruido, apoyo en pared, apuntado, vida
+  player/pistol.gd            Pistola S-9: munición (dardos/letal), apuntado ratón/teclado, disparos, láser
   enemies/guard.gd            IA del guardia (máquina de estados + detección)
   enemies/vision_cone.gd      Cono de visión en el suelo recortado por muros (lo usa el radar)
   enemies/security_camera.gd  Cámara de barrido que da la alarma
   systems/alert_manager.gd    Fases globales NORMAL/ALERTA/EVASIÓN + propagación de ruido
   systems/input_setup.gd      Mapa de controles registrado por código
   systems/sfx.gd              Sonidos sintetizados (AudioStreamWAV generados)
-  camera/game_camera.gd       Cámara: cenital (seguimiento + zoom), primera persona y esquina de pared
+  camera/game_camera.gd       Cámara: cenital (seguimiento + zoom), primera persona (con pistola en mano) y esquina de pared
   ui/hud.gd                   HUD completo, pausa, pantalla final
   ui/radar.gd                 Radar/minimapa (se bloquea durante alerta y evasión)
   models/model_kit.gd         Primitivas (caja, esfera, cápsula, cilindro, articulación) + caché de materiales
   models/weapon_models.gd     Fusil K-7, pistola S-9 silenciada, cuchillo, funda y vaina
-  models/humanoid_model.gd    Humanoide articulado (AGENT/GUARD), animación procedural, IK de brazos
+  models/humanoid_model.gd    Humanoide articulado (AGENT/GUARD), animación procedural, IK de brazos (fusil y pistola)
   tools/model_gallery.gd      Escena de galería con cámara orbital
-tests/smoke_test.gd           Test headless (carga, alto horno, posturas, detección, pared, 1.ª persona)
-tools/validate_map.py         Validador del mapa (python tools/validate_map.py)
+tests/smoke_test.gd           Test headless (carga, alto horno, posturas, detección, pared, 1.ª persona, pistola)
+tools/validate_map.py         Validador del mapa y de las cajas de munición (python tools/validate_map.py)
 ```
 
 ## 4. Estado actual
@@ -108,17 +110,55 @@ tools/validate_map.py         Validador del mapa (python tools/validate_map.py)
   clásicos del género); se mira con el ratón capturado o con WASD/flechas y el cuerpo gira
   con la mirada. Ojos a 1.62 / 1.15 / 0.32 m según postura; el modelo propio se oculta; el
   HUD muestra punto de mira. El ratón se libera al pausar, al terminar y al reiniciar.
-- **Apoyarse en la pared (sesión 4)**: si el jugador sigue empujando contra un muro alto
-  (capa 1: muros, pilas altas, puerta cerrada) durante 0.25 s, el agente se pone de
-  espaldas a él (`player._check_wall_contact` / `_enter_wall_press`). Pegado al muro solo
+- **Apoyarse en la pared (sesión 4, arreglado en la sesión 7)**: si el jugador sigue
+  empujando contra un muro alto (capa 1: muros, pilas altas, tuberías, máquinas, puerta
+  cerrada) durante 0.2 s, el agente se pone de espaldas a él (`player._check_wall_contact`
+  / `_enter_wall_press`). Vale también empujando en diagonal (componente hacia el muro
+  ≥ 0.6). **Fallo corregido en la sesión 7** (el usuario reportó que muchas veces no se
+  apoyaba aunque empujara contra la pared): la detección usaba las colisiones de
+  `move_and_slide`, que no siempre se informan al empujar quieto contra un muro, y un solo
+  fotograma sin colisión reiniciaba el contador; además exigía empujar casi en
+  perpendicular. Ahora `_pushed_wall_normal` lanza 3 rayos paralelos por eje del input
+  (hacen falta 2 aciertos, para no activarse con el centro ya pasado el borde), el
+  contador decae en vez de reiniciarse y `_wall_behind` también usa 3 rayos (antes uno
+  solo se colaba por las rendijas de 0.1 m entre máquinas contiguas y soltaba al agente).
+  Pegado al muro solo
   se mueve de lado (2.2 m/s, 1.3 agachado; pasos de radio 1.5 m de pie) y se detiene en
-  el borde (`_wall_behind`). Alejarse, tumbarse, neutralizar o pasar a primera persona lo
-  sueltan. La cámara (`game_camera._wall_view`) busca con `level.find_wall_corner` una
+  el borde (`_wall_behind`). Alejarse, tumbarse, neutralizar, apuntar o pasar a primera
+  persona lo sueltan. La cámara (`game_camera._wall_view`) busca con `level.find_wall_corner` una
   esquina exterior a menos de 3.5 m (primero hacia el último lado al que te moviste) y se
   coloca en ella, elevada y por delante del muro, mirando entre el agente y la zona de
   detrás de la esquina. Sin esquina cerca, encuadra al agente de frente.
-- 6 guardias con patrulla A*, cono 100°/13 m (18 m en alerta), medidor de detección,
-  estados PATRULLA/SOSPECHA(?)/ALERTA(!)/BÚSQUEDA/KO, disparos, descubren cuerpos.
+- **Pistola S-9 (sesión 7, `player/pistol.gd`)** con dos municiones, X para cambiar:
+  | Munición | Inicial / máx. | Efecto | Ruido disparo / impacto | Cadencia |
+  |---|---|---|---|---|
+  | Dardos | 6 / 12 | aturdido 1.6 s (`DROWSY`) y dormido 40 s; en la cabeza o a un aturdido, al instante | 2.5 m / 2 m | 0.9 s |
+  | Letal | 6 / 15 | abatido para siempre (`DEAD`), cuenta en `game.kills` | 4 m / 6 m | 0.35 s |
+  - Apuntar: **clic derecho** mantenido apunta al cursor (proyectado a 1.1 m) y deja
+    avanzar a 1.6 m/s (1.1 agachado); si el cursor está a menos de 1.1 m de un guardia, lo
+    fija. **F** mantenido: el agente se queda quieto, WASD lo gira y hay autoapuntado al
+    guardia visible más alineado (≤ 14°). Disparar: **clic izquierdo** o Espacio/E
+    mientras se apunta (apuntando, Espacio no neutraliza). Tumbado no se puede apuntar.
+  - En **primera persona** el clic izquierdo dispara al punto de mira (se ve la pistola en
+    la mano con retroceso, `game_camera._viewmodel`); es la forma de hacer tiros a la
+    cabeza (impacto > 1.45 m sobre los pies del guardia).
+  - Rayo de disparo desde el pecho del agente (1.4 m de pie, 1.05 agachado), capas
+    1|2|8: las cajas bajas paran las balas; el vapor y la carga de la grúa, no. Sin
+    objetivo fijado se dispara en horizontal (no hay colisión de suelo). Dispersión 0.6°
+    quieto, 3° moviéndose (la mitad con objetivo fijado).
+  - Los impactos en paredes/suelo hacen ruido: sirven de distracción (como golpear la pared).
+  - Láser de mira en vista cenital (verde dardos / rojo letal, más opaco con objetivo).
+  - El modelo del agente desenfunda: la pistola de la funda se oculta y aparece otra en la
+    mano, sujeta a dos manos con la IK (`humanoid_model._apply_pistol_pose`).
+  - Cajas de munición en `LevelData.AMMO_PICKUPS` (dardos en el almacén oeste y en la sala
+    de control, balas en la maquinaria); salen en el radar. Con el cargador lleno no se cogen.
+  - Guardias: `hit_by_shot(is_dart, headshot)` devuelve `Guard.Hit`. Los nuevos estados
+    `DROWSY` (5) y `DEAD` (6) van al final del enum. Los compañeros que ven un cuerpo
+    (inconsciente o cadáver) inician un registro. `game.kos` cuenta golpes y dardos.
+  - Rango: con alguna baja letal, como mucho LINCE; con 4 o más, como mucho SOLDADO.
+- 7 guardias con patrulla A*, cono 100°/13 m (18 m en alerta), medidor de detección,
+  estados PATRULLA/SOSPECHA(?)/ALERTA(!)/BÚSQUEDA/KO/ATURDIDO(~)/ABATIDO, disparos,
+  descubren cuerpos.
 - 2 cámaras de seguridad con barrido.
 - Fases globales con temporizadores, HUD, radar, mensajes, pausa, reinicio, estadísticas.
 - **Modelos (sesión 2)**: personajes humanoides low-poly hechos con primitivas (~35 piezas
@@ -148,12 +188,19 @@ tools/validate_map.py         Validador del mapa (python tools/validate_map.py)
 - El nivel Alto Horno (sesión 6) tampoco se ha visto en ejecución: revisar con el usuario
   la salida de la consola. Puntos más frágiles: `CPUParticles3D` del vapor,
   `NoiseTexture2D` del metal fundido (triplanar en mundo) y el reproductor en bucle del zumbido.
+- Sesión 7: tampoco había Godot en el entorno (no está en el PATH ni en el perfil del
+  usuario). El arreglo de la pared y la pistola se revisaron a mano; pedir al usuario la
+  salida de la consola y del test de humo. Puntos a vigilar: `Basis.from_scale` en el
+  láser, la mezcla de cuaterniones de los hombros al apuntar y el modelo de vista en
+  primera persona (puede atravesar muros muy cercanos).
 
 **Pendiente / ideas**
 - Ajuste fino de dificultad (velocidades de detección, alcance, puntería, ciclo del vapor,
   velocidad de la grúa, tiempo del montacargas) tras probar.
 - Animaciones (ahora son primitivas), música original.
 - Arrastrar/esconder cuerpos (¡o tirarlos al foso!), objetos (cajas para esconderse, señuelos).
+- Pistola: recarga con cargador, disparar a las cámaras de seguridad o a los focos para
+  apagarlos, que un guardia alcanzado por un dardo avise por radio si te ve.
 - Exportación (plantillas de exportación de Godot para Windows / Web).
 
 ## 5. Decisiones de diseño
@@ -230,7 +277,9 @@ tools/validate_map.py         Validador del mapa (python tools/validate_map.py)
   `tests/smoke_test.gd` (guardias usados, esquina de prueba, muro de la prueba de pared).
 - Controles: WASD/flechas, Shift correr, C/Ctrl agacharse, Z tumbarse, V primera persona,
   empujar contra un muro para apoyarse, Q golpear pared,
-  E/Espacio neutralizar, rueda zoom, Esc/P pausa, R reiniciar, H ayuda.
+  E/Espacio neutralizar, clic derecho/F apuntar, clic izquierdo (o Espacio apuntando)
+  disparar, X cambiar munición, rueda zoom, Esc/P pausa, R reiniciar, H ayuda.
+  Las acciones de ratón se registran en `InputSetup.MOUSE_ACTIONS`.
 
 ## 7. Problemas conocidos y próximos pasos
 1. **Ejecutar por primera vez** y corregir errores de script (ver sección 4).
@@ -265,6 +314,11 @@ tools/validate_map.py         Validador del mapa (python tools/validate_map.py)
     cenital y, si molesta, bajar su opacidad o subirlos.
 16. El ruido del vapor/zumbido se atenúa por distancia al jugador de forma simple (volumen
     en dB); se podría pasar a `AudioStreamPlayer3D` si se cambia el oyente.
+17. Pistola: ajustar munición inicial, radios de ruido y tiempos (`pistol.gd`,
+    `Guard.DROWSY_TIME` / `SLEEP_TIME`) tras probar. Revisar en la galería que las manos
+    encajan con la pistola (`PISTOL_AIM_POS` y los polos en `_apply_pistol_pose`).
+18. Apoyo en pared: si aún cuesta activarlo, bajar `WALL_PRESS_TIME` o subir
+    `WALL_CONTACT_GAP`; si se activa sin querer al rozar muros, subir `WALL_PUSH_MIN`.
 
 ## 8. Flujo de trabajo con Git
 - Rama `main` estable; cada funcionalidad en `feature/<nombre>` fusionada con
@@ -274,3 +328,4 @@ tools/validate_map.py         Validador del mapa (python tools/validate_map.py)
   `origin` (GitHub) configurado por el usuario; no se toca ni se usa.
 - En la sesión 6 el sandbox no permitía escribir en `.git` (ni crear ramas con `/`): los
   comandos de Git que escriben se ejecutaron fuera del sandbox con aprobación del usuario.
+  En la sesión 7 pasó lo mismo (rama `feature/pared-y-pistola`).
