@@ -1,0 +1,93 @@
+name: Build and Release
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.7.2"
+  GODOT_STATUS: "stable"
+  EXPORT_NAME: "Operacion-Sombra-Silenciosa"
+
+jobs:
+  build-windows:
+    name: Build Windows
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache Godot editor and export templates
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/bin/godot
+            ~/.local/share/godot/export_templates/${{ env.GODOT_VERSION }}.${{ env.GODOT_STATUS }}
+          key: godot-${{ env.GODOT_VERSION }}-${{ env.GODOT_STATUS }}-linux
+
+      - name: Install Godot and export templates
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-${GODOT_STATUS}"
+          wget -q "${BASE}/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64.zip" -O /tmp/godot.zip
+          wget -q "${BASE}/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_export_templates.tpz" -O /tmp/templates.tpz
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          sudo mv /tmp/godot/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64 /usr/local/bin/godot
+          sudo chmod +x /usr/local/bin/godot
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_STATUS}
+          unzip -q /tmp/templates.tpz -d /tmp/templates
+          mv /tmp/templates/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_STATUS}/
+
+      - name: Import project assets
+        shell: bash
+        run: |
+          # Godot may exit non-zero on first import even when successful; ignore that.
+          godot --headless --path . --import --quit || true
+
+      - name: Export Windows build
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Avoid needing rcedit/wine on Linux runners for resource patching.
+          sed -i 's/application\/modify_resources=true/application\/modify_resources=false/' export_presets.cfg
+          mkdir -p build/windows
+          godot --headless --path . --export-release "Windows Desktop" "build/windows/${EXPORT_NAME}.exe"
+          cd build
+          zip -r "${EXPORT_NAME}-windows.zip" windows
+
+      - name: Publish rolling release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="latest"
+          TITLE="Latest build (main)"
+          NOTES="Compilación automática generada desde ${GITHUB_SHA} el $(date -u +'%Y-%m-%d %H:%M UTC').
+
+          Descarga ${EXPORT_NAME}-windows.zip, descomprímelo y ejecuta ${EXPORT_NAME}.exe."
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --prerelease --latest=false --target "$GITHUB_SHA"
+            gh release upload "$TAG" "build/${EXPORT_NAME}-windows.zip" --clobber
+          else
+            gh release create "$TAG" "build/${EXPORT_NAME}-windows.zip" \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --prerelease \
+              --latest=false \
+              --target "$GITHUB_SHA"
+          fi
