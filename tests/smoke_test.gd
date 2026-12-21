@@ -110,18 +110,30 @@ func _process(_delta: float) -> bool:
 		352:
 			var pl = main.player
 			var ga = main.guards[3]
+			ga.rotation.y = PI * 0.5  # mira al oeste, hacia el agente (su derecha es -Z)
+			print("[smoke] Zonas del cuerpo")
+			var gp: Vector3 = ga.global_position
+			_check(ga.body_part_at(gp + Vector3(-0.3, 1.6, 0)) == 0, "un impacto a 1.6 m es en la cabeza")
+			_check(ga.body_part_at(gp + Vector3(-0.3, 1.2, 0)) == 1, "un impacto de frente a 1.2 m es en el torso")
+			_check(ga.body_part_at(gp + Vector3(0, 1.2, -0.33)) == 2, "un impacto lateral a 1.2 m es en un brazo")
+			_check(ga.body_part_at(gp + Vector3(-0.3, 0.5, 0)) == 3, "un impacto a 0.5 m es en una pierna")
+			var delays: Array = ga.DART_SLEEP_DELAY
+			_check(delays[0] < delays[1] and delays[1] < delays[2] and delays[2] < delays[3], "la cabeza duerme antes que el torso, el brazo y la pierna")
 			var kos_before: int = main.kos
 			var origin: Vector3 = pl.pistol._gun_origin()
 			var chest: Vector3 = ga.global_position + Vector3(0, 1.15, 0)
 			var result: int = pl.pistol.fire(origin, (chest - origin).normalized(), ga)
-			_check(result == 1 and ga.state == 5, "un dardo deja al guardia aturdido (DROWSY)")
+			_check(result == 1 and ga.state == 5, "un dardo en el torso deja al guardia aturdido (DROWSY)")
+			_check(ga.last_hit_part == 1 and absf(ga.sleep_countdown() - 2.0) < 0.05, "en el torso tarda 2 s en dormirse")
 			_check(main.kos == kos_before + 1, "el dardo cuenta como guardia neutralizado")
 			_check(pl.pistol.ammo[0] == 5 and pl.pistol.shots_fired == 1, "se gasta un dardo")
 		460:
+			_check(main.guards[3].state == 5, "a los 1.8 s sigue aturdido")
+		490:
 			_check(main.guards[3].state == 4, "el guardia aturdido cae dormido (KO)")
 			print("[smoke] Pistola: munición letal")
 			main.guards[4].global_position = Vector3(49, 0, 43)
-		462:
+		492:
 			var pl = main.player
 			var gb = main.guards[4]
 			pl.pistol.ammo_type = 1
@@ -130,16 +142,16 @@ func _process(_delta: float) -> bool:
 			var result: int = pl.pistol.fire(origin, (chest - origin).normalized(), gb)
 			_check(result == 3 and gb.state == 6 and gb.is_down(), "una bala letal abate al guardia (DEAD)")
 			_check(main.kills == 1 and pl.pistol.ammo[1] == 5, "se cuenta la baja y se gasta una bala")
-			_check(gb.hit_by_shot(true, false) == 0, "un guardia abatido no reacciona a más disparos")
+			_check(gb.hit_by_shot(true, gb.global_position + Vector3(0, 1.2, 0)) == 0, "un guardia abatido no reacciona a más disparos")
 			print("[smoke] Pistola: apuntar y recoger munición")
 			pl.global_position = Vector3(3, 0, 19)  # caja de dardos del almacén, celda (1, 9)
 			Input.action_press("aim")
-		466:
+		496:
 			var pl = main.player
 			_check(pl.pistol.aiming and pl.pistol.aim_mode == 2, "mantener F apunta con la pistola")
 			_check(pl.pistol.ammo[0] == 9 and main.ammo_pickups.size() == 2, "recoger la caja suma 4 dardos")
 			Input.action_release("aim")
-		470:
+		500:
 			if failures.is_empty():
 				print("[smoke] TODO CORRECTO")
 				quit(0)

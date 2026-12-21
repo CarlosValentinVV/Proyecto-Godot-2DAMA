@@ -5,7 +5,10 @@ extends CharacterBody3D
 ##   ALERT       "!" — persigue al jugador y dispara si lo ve.
 ##   SEARCH      registra la zona del último avistamiento (fase de evasión).
 ##   KO          inconsciente durante KO_TIME segundos (o SLEEP_TIME si fue un dardo).
-##   DROWSY      le ha alcanzado un dardo: se tambalea DROWSY_TIME s y se duerme.
+##   DROWSY      le ha alcanzado un dardo: se tambalea y acaba durmiéndose. Cuánto tarda
+##               depende de dónde le dio (DART_SLEEP_DELAY: cabeza al instante, torso,
+##               brazo y pierna lo que más). Mientras tanto no se mueve ni dispara,
+##               pero aún ve (peor y más cerca) y puede dar la alarma si te descubre.
 ##   DEAD        abatido con munición letal (permanente).
 ##
 ## Los estados nuevos van al final del enum para no cambiar los valores que usan el
@@ -21,6 +24,8 @@ const HumanoidModel = preload("res://scripts/models/humanoid_model.gd")
 enum State { PATROL, SUSPICIOUS, ALERT, SEARCH, KO, DROWSY, DEAD }
 ## Resultado de recibir un disparo (lo usa pistol.gd para los mensajes).
 enum Hit { NONE, DROWSY, SLEEP, KILL }
+## Zona del cuerpo alcanzada por un disparo (ver body_part_at).
+enum BodyPart { HEAD, TORSO, ARM, LEG }
 
 const WALK_SPEED := 2.6
 const RUN_SPEED := 5.0
@@ -35,19 +40,33 @@ const SHOT_INTERVAL := 0.75
 const SHOT_DAMAGE := 9.0
 const KO_TIME := 25.0
 const SLEEP_TIME := 40.0  # dormido por un dardo
-const DROWSY_TIME := 1.6  # tambaleándose antes de caer dormido
+# Segundos que tarda en dormirse un guardia según dónde le dé el dardo (orden de BodyPart).
+const DART_SLEEP_DELAY := [0.0, 2.0, 3.5, 5.5]
+const BODY_PART_NAMES := ["la cabeza", "el torso", "un brazo", "una pierna"]
+# Zonas del cuerpo por altura sobre los pies (la cápsula mide 1.7 m; la cadera del modelo
+# está a 0.92 m y los hombros a 1.44 m). Entre piernas y cabeza, lo que queda a más de
+# ARM_OFFSET del eje del cuerpo (hacia los lados) cuenta como brazo.
+const HEAD_HEIGHT := 1.45
+const LEG_HEIGHT := 0.95
+const ARM_OFFSET := 0.24
+# Aturdido por un dardo: ve más corto y detecta más despacio.
+const DROWSY_VIEW_FACTOR := 0.6
+const DROWSY_DETECTION_FACTOR := 0.5
 const BASE_DETECTION_RATE := 1.5
 
 const COLOR_PATROL := Color(0.3, 0.8, 1.0, 0.2)
 const COLOR_SUSPICIOUS := Color(1.0, 0.85, 0.2, 0.3)
 const COLOR_ALERT := Color(1.0, 0.15, 0.1, 0.32)
 const COLOR_SEARCH := Color(1.0, 0.55, 0.1, 0.26)
+const COLOR_DROWSY := Color(0.6, 0.85, 1.0, 0.14)
 
 var game  # main.gd (sin tipo: se accede a propiedades propias como game.level)
 var guard_name := "Guardia"
 var state: int = State.PATROL
 var sees_player := false
 var detection := 0.0
+var last_hit_part: int = BodyPart.TORSO  # zona del último disparo recibido
+var _drowsy_elapsed := 0.0
 var cone  # vision_cone.gd (sin tipo nativo para poder llamar a update_cone)
 
 var _route: Array[Vector3] = []
@@ -158,6 +177,8 @@ func _physics_process(delta: float) -> void:
 # --- Percepción ------------------------------------------------------------
 
 func _view_distance() -> float:
+	if state == State.DROWSY:
+		return VIEW_DIST * DROWSY_VIEW_FACTOR
 	return VIEW_DIST_ALERT if state == State.ALERT or state == State.SEARCH else VIEW_DIST
 
 
@@ -198,6 +219,8 @@ func _update_vision(delta: float) -> void:
 		rate *= 3.0
 	if state == State.SEARCH or state == State.SUSPICIOUS:
 		rate *= 1.6  # ya están en guardia
+	elif state == State.DROWSY:
+		rate *= DROWSY_DETECTION_FACTOR
 	detection = minf(1.0, detection + rate * delta)
 
 	if state == State.ALERT:
@@ -313,30 +336,53 @@ func knock_out(duration := KO_TIME) -> void:
 	_label.modulate = Color(0.7, 0.8, 1.0)
 
 
-## Recibe un disparo de la pistola del agente. Devuelve un valor de Hit.
-## Dardo: aturdido y dormido al cabo de DROWSY_TIME (al instante si es en la cabeza o
-## ya estaba aturdido). Letal: abatido. Las estadísticas (game.kos / game.kills) se
-## actualizan aquí, solo al pasar de despierto a neutralizado.
-func hit_by_shot(is_dart: bool, headshot: bool) -> int:
+## Recibe un disparo de la pistola del agente en `hit_pos` (punto de impacto en el mundo).
+## Devuelve un valor de Hit.
+## Dardo: aturdido y dormido al cabo de DART_SLEEP_DELAY según la zona (en la cabeza, al
+## instante). Un segundo dardo a un guardia aturdido se queda con la cuenta más corta de
+## las dos y la reduce a la mitad. Letal: abatido. Las estadísticas (game.kos /
+## game.kills) se actualizan aquí, solo al pasar de despierto a neutralizado.
+func hit_by_shot(is_dart: bool, hit_pos: Vector3) -> int:
 	if is_down():
 		return Hit.NONE
-	var was_awake := state != State.DROWSY
+	last_hit_part = body_part_at(hit_pos)
 	if not is_dart:
 		_die()
 		return Hit.KILL
+	var was_awake := state != State.DROWSY
 	if was_awake:
 		game.kos += 1
-	if headshot or not was_awake:
+	var delay: float = DART_SLEEP_DELAY[last_hit_part]
+	if not was_awake:
+		delay = minf(_ko_timer, delay) * 0.5
+	if delay <= 0.05:
 		_fall_asleep()
 		return Hit.SLEEP
-	state = State.DROWSY
-	_ko_timer = DROWSY_TIME
-	sees_player = false
-	detection = 0.0
-	velocity = Vector3.ZERO
-	cone.clear_cone()
+	if was_awake:
+		state = State.DROWSY
+		_drowsy_elapsed = 0.0
+		velocity = Vector3.ZERO
 	game.sfx.play("grunt", -6.0, 1.1)
+	_ko_timer = delay
 	return Hit.DROWSY
+
+
+## Zona del cuerpo en el punto `p` (mundo): cabeza, torso, brazo o pierna.
+func body_part_at(p: Vector3) -> int:
+	var local := p - global_position
+	if local.y >= HEAD_HEIGHT:
+		return BodyPart.HEAD
+	if local.y < LEG_HEIGHT:
+		return BodyPart.LEG
+	var right := Vector3(cos(rotation.y), 0.0, -sin(rotation.y))
+	if absf(local.dot(right)) > ARM_OFFSET:
+		return BodyPart.ARM
+	return BodyPart.TORSO
+
+
+## Segundos que le quedan a un guardia aturdido para caer dormido (0 si no lo está).
+func sleep_countdown() -> float:
+	return _ko_timer if state == State.DROWSY else 0.0
 
 
 func _fall_asleep() -> void:
@@ -388,15 +434,26 @@ func _process_ko(delta: float) -> void:
 	investigate(global_position)  # se despierta desconfiado
 
 
-## Aturdido por un dardo: se queda quieto tambaleándose y cae dormido.
+## Aturdido por un dardo: se queda quieto tambaleándose (cada vez más) y cae dormido.
+## Sigue mirando: si ve al agente se gira hacia él y puede dar la alarma.
 func _process_drowsy(delta: float) -> void:
 	_ko_timer -= delta
+	_drowsy_elapsed += delta
 	velocity = Vector3.ZERO
-	var t := DROWSY_TIME - _ko_timer
-	_visual.rotation.z = sin(t * 7.0) * 0.12 * minf(1.0, t * 2.0)
-	_visual.update_pose(delta, 0.0, t > DROWSY_TIME * 0.5, false)
+	_update_vision(delta)
+	if sees_player:
+		var to: Vector3 = game.player.global_position - global_position
+		to.y = 0.0
+		_face(to, delta, 0.4)
+	var t := _drowsy_elapsed
+	var total := t + maxf(_ko_timer, 0.0)
+	var progress := clampf(t / maxf(total, 0.01), 0.0, 1.0)
+	var sway := 0.06 + 0.1 * progress
+	_visual.rotation.z = sin(t * 7.0) * sway * minf(1.0, t * 2.0)
+	_visual.update_pose(delta, 0.0, progress > 0.6, false)
 	_label.text = "~"
 	_label.modulate = Color(0.6, 0.9, 1.0)
+	cone.update_cone(global_position + Vector3(0, EYE_HEIGHT, 0), rotation.y, FOV_DEG, _view_distance(), COLOR_DROWSY.lerp(COLOR_ALERT, detection * 0.6))
 	if _ko_timer <= 0.0:
 		_fall_asleep()
 

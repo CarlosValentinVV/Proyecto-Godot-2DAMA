@@ -1,8 +1,9 @@
 extends Node
 ## Pistola S-9 silenciada del agente, con dos tipos de munición (X para cambiar):
-##   DARDOS  tranquilizantes: el guardia se tambalea Guard.DROWSY_TIME s y se duerme
-##           Guard.SLEEP_TIME s. Un dardo en la cabeza (o a un guardia ya aturdido) lo
-##           duerme al instante.
+##   DARDOS  tranquilizantes: el guardia se tambalea y acaba durmiéndose Guard.SLEEP_TIME s.
+##           Lo que tarda depende de la zona alcanzada (Guard.DART_SLEEP_DELAY): en la
+##           cabeza, al instante; en el torso, 2 s; en un brazo, 3.5 s; en una pierna, 5.5 s.
+##           Desde la vista cenital se apunta al pecho; para elegir zona, primera persona.
 ##   LETAL   abate al guardia: no vuelve a levantarse y penaliza el rango final.
 ##
 ## Apuntar:
@@ -42,7 +43,6 @@ const AUTO_AIM_DEG := 14.0  # apuntando con F: ángulo máximo para fijar un gua
 const MOUSE_SNAP := 1.1  # apuntando con el ratón: distancia del cursor para fijar un guardia
 const CHEST_HEIGHT := 1.15
 const AIM_PLANE_HEIGHT := 1.1
-const HEAD_HEIGHT := 1.45  # impactos por encima de esta altura (sobre los pies) = cabeza
 const GUN_HEIGHT_STAND := 1.4
 const GUN_HEIGHT_CROUCH := 1.05
 
@@ -297,13 +297,14 @@ func fire(origin: Vector3, dir: Vector3, target = null, precise := false) -> int
 	var hit := _space().intersect_ray(q)
 
 	var result: int = Guard.Hit.NONE
+	var hit_guard = null
 	var hit_pos := end
 	if not hit.is_empty():
 		hit_pos = hit["position"]
 		var col = hit["collider"]
 		if col != null and col.has_method("hit_by_shot"):
-			var feet: Vector3 = col.global_position
-			result = col.hit_by_shot(ammo_type == Ammo.DART, hit_pos.y - feet.y > HEAD_HEIGHT)
+			hit_guard = col
+			result = col.hit_by_shot(ammo_type == Ammo.DART, hit_pos)
 		else:
 			_impact(hit_pos)
 	elif end.y < 0.05:
@@ -316,7 +317,7 @@ func fire(origin: Vector3, dir: Vector3, target = null, precise := false) -> int
 	game.alert.make_noise(player.global_position, SHOT_NOISE[ammo_type])
 	if first_person:
 		game.camera.kick()
-	_report(result)
+	_report(result, hit_guard)
 	return result
 
 
@@ -339,11 +340,17 @@ func _impact(pos: Vector3) -> void:
 	game.alert.make_noise(pos, IMPACT_NOISE[ammo_type])
 
 
-func _report(result: int) -> void:
+func _report(result: int, guard) -> void:
+	if guard == null:
+		return
+	var part_name: String = Guard.BODY_PART_NAMES[guard.last_hit_part]
 	if result == Guard.Hit.DROWSY:
-		game.show_message("Dardo en el blanco: el guardia caerá dormido en unos segundos.", 2.2)
+		game.show_message("Dardo en %s: caerá dormido en %.1f s." % [part_name, guard.sleep_countdown()], 2.2)
 	elif result == Guard.Hit.SLEEP:
-		game.show_message("¡Dardo certero! El guardia cae dormido al instante.", 2.2)
+		if guard.last_hit_part == Guard.BodyPart.HEAD:
+			game.show_message("¡Dardo en la cabeza! El guardia cae dormido al instante.", 2.2)
+		else:
+			game.show_message("Otro dardo: el guardia cae dormido.", 2.2)
 	elif result == Guard.Hit.KILL:
 		game.show_message("Guardia abatido. Las bajas letales penalizan el rango.", 2.2)
 

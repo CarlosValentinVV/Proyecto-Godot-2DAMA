@@ -1,6 +1,6 @@
 # AGENTS.md — Nota de traspaso para la siguiente IA
 
-Última actualización: 2026-12-21 (sesión 7: apoyo en la pared arreglado y pistola con dardos tranquilizantes y munición letal).
+Última actualización: 2026-12-21 (sesión 7: apoyo en la pared arreglado, pistola con dardos tranquilizantes y munición letal, y tiempo de sueño del dardo según la zona del cuerpo).
 
 ## 1. Descripción general y objetivos
 **"Operación Sombra Silenciosa"** es un prototipo **original** de sigilo en 3D con cámara
@@ -132,7 +132,7 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
 - **Pistola S-9 (sesión 7, `player/pistol.gd`)** con dos municiones, X para cambiar:
   | Munición | Inicial / máx. | Efecto | Ruido disparo / impacto | Cadencia |
   |---|---|---|---|---|
-  | Dardos | 6 / 12 | aturdido 1.6 s (`DROWSY`) y dormido 40 s; en la cabeza o a un aturdido, al instante | 2.5 m / 2 m | 0.9 s |
+  | Dardos | 6 / 12 | aturdido (`DROWSY`) y dormido 40 s; tarda según la zona (ver abajo) | 2.5 m / 2 m | 0.9 s |
   | Letal | 6 / 15 | abatido para siempre (`DEAD`), cuenta en `game.kills` | 4 m / 6 m | 0.35 s |
   - Apuntar: **clic derecho** mantenido apunta al cursor (proyectado a 1.1 m) y deja
     avanzar a 1.6 m/s (1.1 agachado); si el cursor está a menos de 1.1 m de un guardia, lo
@@ -140,8 +140,16 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
     guardia visible más alineado (≤ 14°). Disparar: **clic izquierdo** o Espacio/E
     mientras se apunta (apuntando, Espacio no neutraliza). Tumbado no se puede apuntar.
   - En **primera persona** el clic izquierdo dispara al punto de mira (se ve la pistola en
-    la mano con retroceso, `game_camera._viewmodel`); es la forma de hacer tiros a la
-    cabeza (impacto > 1.45 m sobre los pies del guardia).
+    la mano con retroceso, `game_camera._viewmodel`); es la forma de elegir la zona del
+    cuerpo (desde la vista cenital se apunta siempre al pecho).
+  - **Zonas del cuerpo** (`guard.body_part_at`, por altura del impacto sobre los pies):
+    cabeza ≥ 1.45 m, piernas < 0.95 m, y entre medias brazo si el impacto está a más de
+    0.24 m del eje del cuerpo hacia los lados (si no, torso). Un dardo tarda en dormir al
+    guardia `Guard.DART_SLEEP_DELAY`: cabeza 0 s (al instante), torso 2 s, brazo 3.5 s,
+    pierna 5.5 s. Un segundo dardo a un aturdido se queda con la cuenta más corta y la
+    divide entre 2. Aturdido no se mueve ni dispara ni oye, pero **sigue viendo** (alcance
+    x0.6, detección x0.5, cono azulado) y puede dar la alarma: por eso importa dónde
+    aciertas. El mensaje del disparo indica la zona y los segundos que faltan.
   - Rayo de disparo desde el pecho del agente (1.4 m de pie, 1.05 agachado), capas
     1|2|8: las cajas bajas paran las balas; el vapor y la carga de la grúa, no. Sin
     objetivo fijado se dispara en horizontal (no hay colisión de suelo). Dispersión 0.6°
@@ -152,7 +160,8 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
     mano, sujeta a dos manos con la IK (`humanoid_model._apply_pistol_pose`).
   - Cajas de munición en `LevelData.AMMO_PICKUPS` (dardos en el almacén oeste y en la sala
     de control, balas en la maquinaria); salen en el radar. Con el cargador lleno no se cogen.
-  - Guardias: `hit_by_shot(is_dart, headshot)` devuelve `Guard.Hit`. Los nuevos estados
+  - Guardias: `hit_by_shot(is_dart, hit_pos)` devuelve `Guard.Hit` y guarda la zona en
+    `last_hit_part`. Los nuevos estados
     `DROWSY` (5) y `DEAD` (6) van al final del enum. Los compañeros que ven un cuerpo
     (inconsciente o cadáver) inician un registro. `game.kos` cuenta golpes y dardos.
   - Rango: con alguna baja letal, como mucho LINCE; con 4 o más, como mucho SOLDADO.
@@ -315,7 +324,7 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
 16. El ruido del vapor/zumbido se atenúa por distancia al jugador de forma simple (volumen
     en dB); se podría pasar a `AudioStreamPlayer3D` si se cambia el oyente.
 17. Pistola: ajustar munición inicial, radios de ruido y tiempos (`pistol.gd`,
-    `Guard.DROWSY_TIME` / `SLEEP_TIME`) tras probar. Revisar en la galería que las manos
+    `Guard.DART_SLEEP_DELAY` / `SLEEP_TIME`) tras probar. Revisar en la galería que las manos
     encajan con la pistola (`PISTOL_AIM_POS` y los polos en `_apply_pistol_pose`).
 18. Apoyo en pared: si aún cuesta activarlo, bajar `WALL_PRESS_TIME` o subir
     `WALL_CONTACT_GAP`; si se activa sin querer al rozar muros, subir `WALL_PUSH_MIN`.
