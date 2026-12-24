@@ -2,12 +2,18 @@ extends SceneTree
 ## Test de humo sin ventana. Ejecutar desde la raíz del proyecto:
 ##   godot --headless --path . --fixed-fps 60 -s res://tests/smoke_test.gd
 ## Comprueba que la escena carga, que la neutralización funciona, que un guardia detecta
-## al jugador si se planta delante de él, el apoyo en la pared (también en diagonal) y la
-## pistola (dardo -> aturdido -> dormido, bala letal, munición). Sale con código 1 si falla.
+## al jugador si se planta delante de él, el apoyo en la pared (también en diagonal), la
+## pistola (dardo -> aturdido -> dormido, bala letal, munición) y el retrato flipbook del
+## HUD (fotogramas, estados y prioridades). Sale con código 1 si falla.
 
 var main
 var frame := 0
 var failures: Array[String] = []
+var portrait  # portrait_flipbook.gd del HUD (se toma en el primer fotograma de prueba)
+var probe  # segunda instancia del retrato, con un "game" simulado, para la máquina de estados
+var probe_game: Dictionary = {}
+var probe_frames := {}  # fotogramas del probe vistos desde el último reinicio
+var _seen_frames := {}  # fotogramas del retrato del HUD vistos desde el último reinicio
 
 
 func _initialize() -> void:
@@ -23,6 +29,10 @@ func _check(cond: bool, what: String) -> void:
 
 func _process(_delta: float) -> bool:
 	frame += 1
+	if ((frame >= 6 and frame <= 26) or (frame >= 62 and frame <= 84)) and portrait != null:
+		_seen_frames[portrait.current_frame] = true
+	if frame >= 173 and frame <= 190 and probe != null:
+		probe_frames[probe.current_frame] = true
 	match frame:
 		5:
 			print("[smoke] Carga de la escena")
@@ -43,6 +53,17 @@ func _process(_delta: float) -> bool:
 			_check(main.player._visual.style == 0 and main.player._visual.scarf_tails != null, "el jugador usa el modelo de agente")
 			_check(main.guards[0]._visual.muzzle != null, "los guardias llevan fusil con boca de cañón")
 			_check(main.guards[0]._visual.get_muzzle_position().y > 0.8, "el fusil está a la altura de las manos")
+			print("[smoke] Retrato flipbook del HUD")
+			portrait = main.hud.portrait
+			_check(portrait != null and portrait.sheet != null, "el retrato está en el HUD y carga la hoja del flipbook")
+			_check(portrait.sheet.get_width() == 1152 and portrait.sheet.get_height() == 864, "la hoja se importa a 4x3 celdas (1152x864)")
+			_check(portrait.FRAME_COUNT == 12 and portrait.SEQUENCES.size() == 8, "hay 12 fotogramas (4x3) repartidos en 8 estados")
+			_check(portrait.state == "talk", "con el mensaje inicial el retrato está en modo RADIO (hablando)")
+			var used_frames := {}
+			for seq_name: String in portrait.SEQUENCES:
+				for step: Array in portrait.SEQUENCES[seq_name]:
+					used_frames[int(step[0])] = true
+			_check(used_frames.size() == 12, "las secuencias usan los 12 fotogramas de la hoja (0..11)")
 			print("[smoke] Posturas y pasos")
 			var pl = main.player
 			var g2 = main.guards[0]  # pasillo de vapor
@@ -74,6 +95,75 @@ func _process(_delta: float) -> bool:
 			print("[smoke] Detección frontal")
 			var g0 = main.guards[4]  # sala de control
 			main.player.global_position = g0.global_position + g0.forward() * 4.0
+		26:
+			# La neutralización por la espalda del fotograma 5 dispara el gesto de esfuerzo:
+			# solo deben salir fotogramas intensos y tienen que cambiar mientras dura.
+			var effort_frames: Array = [2, 4, 7, 8, 10]
+			var only_effort := true
+			for f: int in _seen_frames.keys():
+				if not effort_frames.has(f):
+					only_effort = false
+			_check(portrait.state == "effort" and _seen_frames.size() >= 3 and only_effort, "la neutralización dispara ¡ACCIÓN! y el retrato cambia de fotograma")
+			_seen_frames.clear()
+			print("[smoke] Retrato flipbook: animación y reacciones")
+		60:
+			# Estado forzado: solo deben salir fotogramas intensos.
+			portrait.preview_state = "alert"
+		84:
+			var alert_frames: Array = [2, 4, 5, 7, 8, 9]
+			var only_alert := true
+			for f: int in _seen_frames.keys():
+				if not alert_frames.has(f):
+					only_alert = false
+			_check(portrait.state == "alert" and _seen_frames.size() >= 3 and only_alert, "forzado ¡ALERTA!, el retrato recorre sus fotogramas intensos")
+			portrait.preview_state = ""
+			print("[smoke] Retrato flipbook: máquina de estados")
+		170:
+			# Instancia aparte con un "game" simulado: así las transiciones no dependen
+			# de por dónde vayan los guardias en la partida real.
+			probe = load("res://scripts/ui/portrait_flipbook.gd").new()
+			var stub_pistol := {"shots_fired": 0, "aiming": false}
+			var stub_player := {"health": 100.0, "is_dead": false, "pistol": stub_pistol}
+			probe_game = {"player": stub_player, "alert": {"phase": 0}, "kos": 0, "kills": 0}
+			probe.game = probe_game
+			probe.position = Vector2(-600, -600)
+			root.add_child(probe)
+		171:
+			_check(probe.state == "calm", "sin alerta, mensajes ni daño el retrato está EN CALMA")
+			probe_game["alert"]["phase"] = 1
+		175:
+			_check(probe.state == "alert", "el cambio de fase a ALERTA lleva el retrato a ¡ALERTA!")
+		190:
+			var probe_alert_frames: Array = [2, 4, 5, 7, 8, 9]
+			var probe_only_alert := true
+			for f: int in probe_frames.keys():
+				if not probe_alert_frames.has(f):
+					probe_only_alert = false
+			_check(probe_frames.size() >= 3 and probe_only_alert, "en ¡ALERTA! el flipbook recorre sus fotogramas intensos")
+			probe_frames.clear()
+			# Golpe: pasa a ¡IMPACTO! y aguanta aunque cese la alerta.
+			probe_game["player"]["health"] = 80.0
+			probe_game["alert"]["phase"] = 0
+		193:
+			_check(probe.state == "hurt", "una bajada de vida lleva el retrato a ¡IMPACTO! aunque desaparezca la alerta")
+		200:
+			_check(probe.state == "hurt", "¡IMPACTO! sigue activo mientras dura el gesto de dolor")
+			probe.hurt_timer = 0.0
+			probe_game["player"]["health"] = 20.0
+			_check(probe._pick_state() == "wounded", "con menos de 35 de vida y sin otra urgencia el retrato está HERIDO")
+			probe.say(1.0)
+			_check(probe._pick_state() == "talk", "un mensaje del HUD manda sobre HERIDO (RADIO)")
+			probe_game["player"]["pistol"]["aiming"] = true
+			_check(probe._pick_state() == "aim", "apuntar con la pistola manda sobre RADIO (APUNTANDO)")
+			probe_game["alert"]["phase"] = 2
+			probe.effort_timer = 0.3
+			_check(probe._pick_state() == "effort", "disparar/neutralizar (¡ACCIÓN!) manda sobre EVASIÓN y APUNTANDO")
+			probe.effort_timer = 0.0
+			_check(probe._pick_state() == "evasion", "en fase de EVASIÓN el retrato muestra EVASIÓN")
+			probe.hurt_timer = 0.3
+			_check(probe._pick_state() == "hurt", "¡IMPACTO! es lo más prioritario")
+			probe.queue_free()
+			probe = null
 		240:
 			_check(main.alert.phase == 1, "plantarse delante de un guardia provoca ALERTA")
 			_check(main.alert.alert_count == 1, "se contabiliza una alerta")
@@ -143,6 +233,11 @@ func _process(_delta: float) -> bool:
 			_check(result == 3 and gb.state == 6 and gb.is_down(), "una bala letal abate al guardia (DEAD)")
 			_check(main.kills == 1 and pl.pistol.ammo[1] == 5, "se cuenta la baja y se gasta una bala")
 			_check(gb.hit_by_shot(true, gb.global_position + Vector3(0, 1.2, 0)) == 0, "un guardia abatido no reacciona a más disparos")
+			# El retrato: con alerta activa debe elegir ¡ALERTA! (aunque los guardias disparen).
+			portrait.hurt_timer = 0.0
+			portrait.effort_timer = 0.0
+			portrait.talk_timer = 0.0
+			_check(portrait._pick_state() == "alert", "con alerta activa el retrato elige el estado ¡ALERTA!")
 			print("[smoke] Pistola: apuntar y recoger munición")
 			pl.global_position = Vector3(3, 0, 19)  # caja de dardos del almacén, celda (1, 9)
 			Input.action_press("aim")

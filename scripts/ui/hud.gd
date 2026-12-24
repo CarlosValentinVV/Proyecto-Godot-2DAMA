@@ -4,6 +4,7 @@ extends CanvasLayer
 ## Se procesa siempre (también en pausa) para poder reanudar o reiniciar.
 
 const Radar = preload("res://scripts/ui/radar.gd")
+const Portrait = preload("res://scripts/ui/portrait_flipbook.gd")
 
 const CONTROLS_TEXT := """WASD / Flechas — moverse
 Shift — correr (pasos más ruidosos)
@@ -20,6 +21,7 @@ R — reiniciar · H — ocultar ayuda"""
 var game
 
 var _radar  # radar.gd
+var portrait  # portrait_flipbook.gd (retrato animado del agente)
 var _banner: Label
 var _objective: Label
 var _health_bar: ProgressBar
@@ -52,6 +54,13 @@ func _ready() -> void:
 	_radar.position = Vector2(16, 16)
 	_radar.size = Vector2(220, 220)
 	root.add_child(_radar)
+
+	# Retrato flipbook del agente, justo debajo del radar.
+	portrait = Portrait.new()
+	portrait.name = "Portrait"
+	portrait.game = game
+	root.add_child(portrait)
+	portrait.position = Vector2(16, 246)
 
 	_banner = _label("", 40, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	root.add_child(_banner)
@@ -165,6 +174,9 @@ func show_message(text: String, duration := 2.5) -> void:
 	_message.text = text
 	_message_timer = duration
 	_message.modulate.a = 1.0
+	# Mientras hay un mensaje en pantalla, el retrato "habla" (flipbook de boca).
+	if portrait != null:
+		portrait.say(duration)
 
 
 func show_end(success: bool, stats_text: String) -> void:

@@ -13,6 +13,7 @@ const SecurityCamera = preload("res://scripts/enemies/security_camera.gd")
 const LevelData = preload("res://scripts/level/level_data.gd")
 const Hud = preload("res://scripts/ui/hud.gd")
 const FurnaceHazards = preload("res://scripts/level/furnace_hazards.gd")
+const CrtFilter = preload("res://scripts/systems/crt_filter.gd")
 
 const PICKUP_RADIUS := 1.3
 const DOOR_RADIUS := 3.0
@@ -27,6 +28,7 @@ var alert
 var sfx
 var hud
 var hazards
+var crt
 var guards: Array = []
 var cameras: Array = []
 var kos := 0  # guardias neutralizados (golpe o dardo)
@@ -59,6 +61,10 @@ func _ready() -> void:
 	alert.name = "AlertManager"
 	alert.game = self
 	add_child(alert)
+
+	crt = CrtFilter.new()
+	crt.name = "CrtFilter"
+	add_child(crt)
 
 	player = Player.new()
 	player.name = "Player"
@@ -410,23 +416,17 @@ func spawn_impact(pos: Vector3, color: Color) -> void:
 	tw.chain().tween_callback(mi.queue_free)
 
 
-## Interior del alto horno: penumbra cálida (el resplandor del metal fundido y los focos
-## hacen el resto) y una luz direccional tenue que entra por los ventanales.
+## Interior del alto horno sin luz ambiente: solo se ve lo que alcanzan los focos, el
+## resplandor del metal fundido y los objetos emisivos. Lo que queda fuera de las luces
+## se ve negro.
 func _setup_environment() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.05, 0.03, 0.02)
+	env.background_color = Color(0.0, 0.0, 0.0)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.5, 0.42, 0.36)
-	env.ambient_light_energy = 0.45
+	env.ambient_light_color = Color(0.0, 0.0, 0.0)
+	env.ambient_light_energy = 0.0
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
-
-	var moon := DirectionalLight3D.new()
-	moon.light_color = Color(0.75, 0.8, 0.95)
-	moon.light_energy = 0.45
-	moon.shadow_enabled = true
-	moon.rotation_degrees = Vector3(-58, -35, 0)
-	add_child(moon)

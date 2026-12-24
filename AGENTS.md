@@ -1,6 +1,6 @@
 # AGENTS.md — Nota de traspaso para la siguiente IA
 
-Última actualización: 2026-12-21 (sesión 7: apoyo en la pared arreglado, pistola con dardos tranquilizantes y munición letal, y tiempo de sueño del dardo según la zona del cuerpo).
+Última actualización: 2026-12-24 (sesión 10: retrato flipbook 2D del agente en el HUD, bajo el radar).
 
 ## 1. Descripción general y objetivos
 **"Operación Sombra Silenciosa"** es un prototipo **original** de sigilo en 3D con cámara
@@ -27,16 +27,19 @@ ruido y distracciones. No usa nombres, personajes, música ni recursos de tercer
   (por eso se descartó el plan inicial con Three.js). Godot es gratuito, ligero, trae
   física, raycasts, `AStarGrid2D`, UI y audio integrados, y exporta a escritorio y web.
   GL Compatibility maximiza la compatibilidad con GPUs modestas y con la exportación web.
-- **Todo se construye por código** (sin escenas complejas ni assets): solo existe
-  `scenes/main.tscn` con un nodo raíz. Motivos: los `.tscn` escritos a mano son frágiles,
-  los diffs de GDScript son legibles en Git y otra IA puede entender el juego leyendo
-  scripts. Los sonidos se sintetizan en `sfx.gd`.
+- **Todo se construye por código** (sin escenas complejas), con un único asset externo:
+  la hoja del retrato del HUD `assets/ui/grulla_flipbook.jpg` (la aportó el usuario en la
+  sesión 10 y se importa como textura). Solo existe `scenes/main.tscn` con un nodo raíz.
+  Motivos: los `.tscn` escritos a mano son frágiles, los diffs de GDScript son legibles en
+  Git y otra IA puede entender el juego leyendo scripts. Los sonidos se sintetizan en `sfx.gd`.
 
 ## 3. Estructura de carpetas
 ```
 project.godot                 Configuración (escena principal, 1280x720, Jolt, GL Compat.)
 scenes/main.tscn              Único nodo raíz -> scripts/main.gd
 scenes/model_gallery.tscn     Galería para revisar modelos -> scripts/tools/model_gallery.gd
+assets/ui/grulla_flipbook.jpg Hoja 4x3 del retrato del agente para el HUD (flipbook)
+assets/ui/grulla_flipbook.jpg.import  Import: 1152x864 con mipmaps (recorte 4x3 más ligero)
 scripts/
   main.gd                     "game": crea todo, objetivos, victoria/derrota, rango, trazadoras
   level/level_data.gd         MAPA ASCII, guardias, cámaras, focos, grúa, cajas de munición y peligros <- editar aquí el nivel
@@ -48,21 +51,51 @@ scripts/
   enemies/vision_cone.gd      Cono de visión en el suelo recortado por muros (lo usa el radar)
   enemies/security_camera.gd  Cámara de barrido que da la alarma
   systems/alert_manager.gd    Fases globales NORMAL/ALERTA/EVASIÓN + propagación de ruido
+  systems/crt_filter.gd       Filtro de post-proceso CRT a pantalla completa (oscurece, viñetea,
+                              líneas de escaneo, aberración cromática, ruido y parpadeo)
   systems/input_setup.gd      Mapa de controles registrado por código
   systems/sfx.gd              Sonidos sintetizados (AudioStreamWAV generados)
+  shaders/crt_filter.gdshader Shader de lienzo que lee SCREEN_TEXTURE y aplica el efecto CRT
   camera/game_camera.gd       Cámara: cenital (seguimiento + zoom), primera persona (con pistola en mano) y esquina de pared
-  ui/hud.gd                   HUD completo, pausa, pantalla final
+  ui/hud.gd                   HUD completo (radar, retrato, vida, objetivos, mensajes), pausa, pantalla final
   ui/radar.gd                 Radar/minimapa (se bloquea durante alerta y evasión)
+  ui/portrait_flipbook.gd     Retrato 2D del agente: recorta la hoja 4x3, flipbook por estados y marco animado
   models/model_kit.gd         Primitivas (caja, esfera, cápsula, cilindro, articulación) + caché de materiales
   models/weapon_models.gd     Fusil K-7, pistola S-9 silenciada, cuchillo, funda y vaina
   models/humanoid_model.gd    Humanoide articulado (AGENT/GUARD), animación procedural, IK de brazos (fusil y pistola)
   tools/model_gallery.gd      Escena de galería con cámara orbital
-tests/smoke_test.gd           Test headless (carga, alto horno, posturas, detección, pared, 1.ª persona, pistola)
+tests/smoke_test.gd           Test headless (carga, alto horno, posturas, detección, pared, 1.ª persona, pistola, retrato flipbook)
 tools/validate_map.py         Validador del mapa y de las cajas de munición (python tools/validate_map.py)
 ```
 
 ## 4. Estado actual
 **Terminado**
+- **Retrato flipbook del HUD (sesión 10)** — `scripts/ui/portrait_flipbook.gd` + `assets/ui/grulla_flipbook.jpg`:
+  - Hoja aportada por el usuario, 4 columnas x 3 filas = 12 fotogramas (2304x1728 de origen,
+    paso 576 px). Cada fotograma útil mide 538x538 y empieza en (18, 18) de su celda: así se
+    recorta el marco oscuro que trae la hoja. El `.import` la reduce a 1152x864 con mipmaps
+    (`process/size_limit=1152`, `mipmaps/generate=true`); `_frame_region()` escala el recorte
+    según el tamaño real de la textura, así que cambiar el límite no rompe nada.
+  - Índices: 0 boca cerrada · 1 entornada · 2 abierta · 3 "o" · 4 grito · 5 entreabierta ·
+    6 ojos cerrados · 7 dientes · 8 mueca · 9 "o" tensa · 10 y 11 neutro.
+  - Panel de 220x256 px colocado en (16, 246), justo debajo del radar (que acaba en y=236) y
+    encima del bloque de vida (que empieza en y=540). Cabecera "GRULLA / COM // 01", marco
+    con esquinas y pie con indicador, etiqueta de estado y barras de señal. Se dibuja en
+    `_draw()` (queda por debajo del filtro CRT, como el resto del HUD). `size`, `PANEL_SIZE`.
+  - Estados y prioridad (`_pick_state`, de mayor a menor): `hurt` (¡IMPACTO!, 0.85 s tras
+    bajar la vida) > `alert` (fase 1) > `effort` (¡ACCIÓN!, 0.34 s al disparar / 0.45 s al
+    neutralizar) > `evasion` (fase 2) > `aim` (pistola apuntando) > `talk` (RADIO) >
+    `wounded` (HERIDO, vida < 35) > `calm` (EN CALMA). Cada estado tiene su secuencia
+    `SEQUENCES[estado] = [[fotograma, segundos], ...]` en bucle y su color de acento
+    (`STATE_INFO`) y tinte (`STATE_TINT`); en alerta/impacto tiembla y parpadea en rojo.
+  - `say(duration)` lo pone a hablar; `hud.show_message()` lo llama con la duración del
+    mensaje. `shout()` es el gesto de esfuerzo. `_watch_game()` detecta solo los eventos sin
+    tocar `player.gd`/`main.gd`: bajadas de `player.health`, incrementos de
+    `player.pistol.shots_fired`, de `game.kos + game.kills` y cambios de `alert.phase`.
+  - `preview_state` (vacío por defecto) fuerza un estado para pruebas y capturas. El test de
+    humo usa una segunda instancia con un `game` simulado (diccionarios) para comprobar la
+    máquina de estados sin depender de los guardias. Verificado en ejecución con capturas
+    reales (radio, impacto, apuntado, esfuerzo, alerta) y con el test de humo.
 - **Nivel Alto Horno (sesión 6)**, 34x24 celdas de 2 m:
   ```
   NO: montacargas (E) tras la puerta D | N: pasillo de vapor (columnas V en x=11,15,19) | NE: sala de control (K)
@@ -89,6 +122,26 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
     almacén, franja sur) y 2 cámaras (pasillo de vapor y nave).
 - El antiguo Depósito Kestrel (30x22, sesiones 1-5) tuvo muros, cajas, sombras, puerta y
   zona de extracción; todo eso sigue funcionando en el nuevo mapa salvo la extracción.
+- **Iluminación por focos (sesión 9)**: el usuario pidió que las luces iluminen el
+  entorno y que donde no haya luz no se vea nada. `_setup_environment` ya no tiene luz
+  ambiente (energía 0, color negro), fondo negro ni luz direccional (se eliminó `moon`).
+  Los focos (`LevelData.LIGHTS`, ahora 8: se añadieron (12,2) y (21,2) en el pasillo de
+  vapor) tienen energía 3.2, alcance 11 m y sombras activadas; las luces del foso
+  (`furnace_hazards._create_lava_lights`) suben a 2.8 / 9.5 m (parpadeo 2.6 ± 0.4). Se
+  aclararon ligeramente los materiales base (suelo 0.32/0.3/0.28, muros 0.46/0.44/0.4)
+  para que se lean bajo los focos. Solo quedan visibles en la oscuridad los objetos
+  emisivos (metal fundido, tarjeta, cajas de munición, balizas, letreros) y los
+  elementos unshaded del juego (conos, láser, ondas de ruido).
+- **Filtro CRT (sesión 8, suavizado en la 9)**: `scripts/systems/crt_filter.gd` +
+  `shaders/crt_filter.gdshader` aplican un post-proceso a pantalla completa sobre la
+  escena 3D y el HUD (CanvasLayer capa 200): viñeteado 0.35, líneas de escaneo 0.22,
+  aberración cromática, ruido de estática y parpadeo. En la sesión 9 se bajó `darken` de
+  0.45 a 0.0 porque apagaba la iluminación de los focos. Se puede desactivar con
+  `game.crt.enabled = false` o ajustar
+  `darken`, `vignette`, `scanlines`, etc. Nota de shader: en `fragment()` de Godot 4 no se
+  puede usar `return` (error de compilación); para el modo desactivado se usa un `if/else`.
+  El filtro se aplica con `ColorRect.material` (CanvasItem), no con `material_override`
+  (que es de GeometryInstance3D y falla en ColorRect).
 - Jugador con tres posturas (sesión 3):
   | Postura | Velocidad | Punto de visión | Visibilidad | Ruido por paso |
   |---|---|---|---|---|
@@ -202,8 +255,14 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
   salida de la consola y del test de humo. Puntos a vigilar: `Basis.from_scale` en el
   láser, la mezcla de cuaterniones de los hombros al apuntar y el modelo de vista en
   primera persona (puede atravesar muros muy cercanos).
+- Sesión 10: el retrato sí se ejecutó (test de humo + capturas a 1280x720 con el binario de
+  siempre). Lo que no se ha probado es renderizar la hoja en web/móvil ni con otra relación
+  de aspecto; el panel está anclado arriba a la izquierda con offsets fijos, igual que el radar.
 
 **Pendiente / ideas**
+- Retrato: si se quiere más expresividad, añadir estados nuevos (p. ej. oculto agachado,
+  primera persona, victoria/derrota) o fotogramas a la hoja y a `SEQUENCES`; también se
+  puede ocultar o atenuar en primera persona si molesta junto al punto de mira.
 - Ajuste fino de dificultad (velocidades de detección, alcance, puntería, ciclo del vapor,
   velocidad de la grúa, tiempo del montacargas) tras probar.
 - Animaciones (ahora son primitivas), música original.
@@ -270,8 +329,17 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
   `get_muzzle_position()`.
 - **Materiales cacheados** en `model_kit.gd` (compartidos entre personajes), salvo el del
   traje, que es único por instancia para poder hacer el destello rojo de daño.
+- **Retrato flipbook dirigido por datos**: la hoja y las secuencias viven en constantes
+  (`SEQUENCES`, `STATE_INFO`, `STATE_TINT`), y el estado se deduce de la partida sin que
+  `player.gd`, `pistol.gd` ni `main.gd` emitan señales nuevas. El HUD solo llama a
+  `portrait.say()` al mostrar mensajes. Los estados puntuales son temporizadores (no
+  fotogramas sueltos), así el gesto se completa aunque el jugador cambie de postura.
 
 ## 6. Cómo ejecutar, compilar y probar
+- **Godot en este equipo (sesión 8)**: el ejecutable real está dentro de la carpeta
+  `C:\Users\Carlos\Desktop\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64.exe`
+  (el acceso directo de 1 byte del escritorio es solo un marcador). El test de humo y la
+  escena principal se ejecutan con ese binario.
 - **Editor**: abrir Godot 4.7, *Importar* `project.godot`, pulsar F5 (o ▶).
 - **Línea de comandos** (desde la raíz del proyecto):
   ```
@@ -291,7 +359,9 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
   Las acciones de ratón se registran en `InputSetup.MOUSE_ACTIONS`.
 
 ## 7. Problemas conocidos y próximos pasos
-1. **Ejecutar por primera vez** y corregir errores de script (ver sección 4).
+1. **Ejecutar por primera vez** y corregir errores de script (ver sección 4). Verificar que
+   el filtro CRT se aplica sin errores de shader y que el juego se ve más oscuro.
+2. Pedir al usuario la salida de la consola y del test de humo tras cualquier cambio.
 2. Verificar que el test de humo pasa; ajustar el frame de comprobación si la detección
    tarda más de lo previsto.
 3. Revisar legibilidad de los `Label3D` (?, !) y del texto "MONTACARGAS" con la cámara real.

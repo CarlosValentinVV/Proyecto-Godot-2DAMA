@@ -78,6 +78,7 @@ const CAMERAS := [
 ## propio constructor sobre las celdas L.
 const LIGHTS := [
 	Vector2i(4, 20), Vector2i(18, 20), Vector2i(29, 12), Vector2i(29, 4), Vector2i(4, 12), Vector2i(3, 3),
+	Vector2i(12, 2), Vector2i(21, 2),  # pasillo de vapor (si no, queda a oscuras)
 ]
 
 ## Grúa puente: recorre la pasarela horizontal transportando lingotes. Su carga

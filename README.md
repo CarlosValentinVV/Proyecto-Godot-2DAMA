@@ -5,6 +5,12 @@ Infiltra el **Alto Horno de Kestrel**: roba la tarjeta de acceso de la sala de c
 abre la puerta de seguridad al final del pasillo de vapor y escapa en el montacargas
 sin que salte la alarma.
 
+Bajo el radar, un **retrato animado (flipbook 2D)** del agente cambia de expresión según
+la partida: calma, radio (cuando hay un mensaje), apuntar, esfuerzo al disparar o
+neutralizar, alerta, evasión, herido e impacto. Los 12 fotogramas están en
+`assets/ui/grulla_flipbook.jpg`; el código que los recorta y anima es
+`scripts/ui/portrait_flipbook.gd`.
+
 ## Ejecutar
 1. Instala Godot 4.7 (versión estándar, no .NET).
 2. Abre Godot → *Importar* → selecciona `project.godot` → pulsa **F5**.

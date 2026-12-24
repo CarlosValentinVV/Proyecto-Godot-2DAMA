@@ -254,7 +254,7 @@ func _add_patch(c: Vector2i, color: Color, y: float) -> void:
 ## El suelo se divide en trozos de FLOOR_CHUNK x FLOOR_CHUNK celdas: el renderizador
 ## GL Compatibility limita las luces por malla y el nivel tiene muchas.
 func _build_floor() -> void:
-	var floor_mat := _mat(Color(0.24, 0.23, 0.22))
+	var floor_mat := _mat(Color(0.32, 0.3, 0.28))
 	for cz in range(0, height, FLOOR_CHUNK):
 		for cx in range(0, width, FLOOR_CHUNK):
 			var w := mini(FLOOR_CHUNK, width - cx)
@@ -270,7 +270,7 @@ func _build_floor() -> void:
 
 ## Agrupa muros contiguos de cada fila en una sola caja (menos nodos, mejor rendimiento).
 func _build_walls() -> void:
-	var wall_mat := _mat(Color(0.37, 0.35, 0.33))
+	var wall_mat := _mat(Color(0.46, 0.44, 0.4))
 	var h: float = LevelData.WALL_HEIGHT
 	for z in height:
 		var row: String = grid[z]
@@ -502,8 +502,9 @@ func _build_lights() -> void:
 		var w := cell_to_world(c)
 		var light := OmniLight3D.new()
 		light.light_color = Color(1.0, 0.85, 0.6)
-		light.light_energy = 1.4
-		light.omni_range = 9.0
+		light.light_energy = 3.2
+		light.omni_range = 11.0
+		light.shadow_enabled = true
 		light.position = w + Vector3(0, 3.2, 0)
 		add_child(light)
 		var bulb := MeshInstance3D.new()

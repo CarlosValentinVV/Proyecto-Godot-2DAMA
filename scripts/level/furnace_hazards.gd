@@ -223,8 +223,8 @@ func _create_lava_lights() -> void:
 				continue
 			var light := OmniLight3D.new()
 			light.light_color = Color(1.0, 0.45, 0.1)
-			light.light_energy = 2.0
-			light.omni_range = 7.0
+			light.light_energy = 2.8
+			light.omni_range = 9.5
 			light.position = level.cell_to_world(Vector2i(x, z)) + Vector3(0, 1.2, 0)
 			add_child(light)
 			_lava_lights.append(light)
@@ -310,7 +310,7 @@ func _update_lava(delta: float) -> void:
 	if m:
 		m.uv1_offset += Vector3(0.012, 0.0, 0.007) * delta
 	for i in _lava_lights.size():
-		_lava_lights[i].light_energy = 1.8 + sin(_time * 4.0 + i * 2.1) * 0.25 + sin(_time * 9.7 + i) * 0.1
+		_lava_lights[i].light_energy = 2.6 + sin(_time * 4.0 + i * 2.1) * 0.3 + sin(_time * 9.7 + i) * 0.12
 
 
 func _check_player(delta: float) -> void:
