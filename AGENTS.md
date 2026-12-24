@@ -399,12 +399,56 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
 18. Apoyo en pared: si aún cuesta activarlo, bajar `WALL_PRESS_TIME` o subir
     `WALL_CONTACT_GAP`; si se activa sin querer al rozar muros, subir `WALL_PUSH_MIN`.
 
-## 8. Flujo de trabajo con Git
-- Rama `main` estable; cada funcionalidad en `feature/<nombre>` fusionada con
-  `git merge --no-ff` (historial con commits de merge explicativos).
-- Mensajes en español con prefijo tipo *Conventional Commits* (`feat`, `fix`, `docs`, `chore`).
-- **Prohibido** `git push`: el trabajo es solo local. En la sesión 6 apareció un remoto
-  `origin` (GitHub) configurado por el usuario; no se toca ni se usa.
-- En la sesión 6 el sandbox no permitía escribir en `.git` (ni crear ramas con `/`): los
-  comandos de Git que escriben se ejecutaron fuera del sandbox con aprobación del usuario.
-  En la sesión 7 pasó lo mismo (rama `feature/pared-y-pistola`).
+## 8. Flujo de trabajo con Git y GitHub (OBLIGATORIO para todo agente)
+Remoto `origin`: `https://github.com/CarlosValentinVV/Proyecto-Godot-2DAMA.git` (rama principal `main`).
+**Todo agente que participe en el proyecto debe** crear rama, hacer commits, subir los cambios
+a GitHub y abrir un Pull Request. No se trabaja directamente sobre `main` ni se deja el trabajo
+solo en local.
+
+1. **Sincronizar `main`** antes de empezar:
+   ```
+   git checkout main
+   git pull --ff-only origin main
+   ```
+2. **Crear una rama** por tarea/funcionalidad desde `main` actualizado:
+   - `feature/<nombre>` para funcionalidades, `fix/<nombre>` para errores,
+     `docs/<nombre>` para documentación, `chore/<nombre>` para tareas internas.
+   ```
+   git checkout -b feature/<nombre>
+   ```
+3. **Commits pequeños y atómicos** en la rama, en español y con prefijo tipo
+   *Conventional Commits* (`feat`, `fix`, `docs`, `chore`, `merge`). Cerrar cada commit con
+   una descripción breve de qué cambia y por qué. Ejemplo:
+   ```
+   git add <archivos>
+   git commit -m "feat(guardia): el dardo tarda en dormir segun la zona del cuerpo"
+   ```
+4. **Subir la rama** a GitHub:
+   ```
+   git push -u origin <rama>
+   ```
+5. **Abrir el Pull Request** hacia `main` con GitHub CLI (`gh`, ya instalado y autenticado)
+   o desde la web de GitHub:
+   ```
+   gh pr create --base main --head <rama> \
+     --title "<título>" --body "<resumen de cambios, pruebas y riesgos>"
+   ```
+   El PR debe describir qué se ha cambiado, cómo se ha probado (p. ej. test de humo,
+   `python tools/validate_map.py`) y cualquier punto pendiente de verificar.
+6. **Fusionar el PR** cuando el trabajo esté verificado (preferible `--no-ff` para conservar
+   el historial de la rama) y actualizar `main` en local:
+   ```
+   gh pr merge <número> --merge --delete-branch
+   git checkout main
+   git pull --ff-only origin main
+   ```
+   Si el agente no puede cerrar el PR (faltan permisos, revisión del usuario o el trabajo
+   no está probado), lo deja abierto, indica la URL del PR en su respuesta y pide al usuario
+   que lo revise.
+7. **Nunca** forzar push (`--force`) sobre `main` ni reescribir historial ya publicado.
+   Si `git push` falla por autenticación o permisos, pedir al usuario que inicie sesión
+   (`gh auth login` o credenciales de Git) y no saltarse el paso.
+
+- Nota histórica: en las sesiones 6 y 7 el sandbox no permitía escribir en `.git` (ni crear
+  ramas con `/`); esos comandos se ejecutaron fuera del sandbox con aprobación del usuario.
+  Si vuelve a ocurrir, pedir al usuario que ejecute los comandos de Git indicados.
