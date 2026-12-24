@@ -400,7 +400,7 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
     `WALL_CONTACT_GAP`; si se activa sin querer al rozar muros, subir `WALL_PUSH_MIN`.
 
 ## 8. Flujo de trabajo con Git y GitHub (OBLIGATORIO para todo agente)
-Remoto `origin`: `https://github.com/CarlosValentinVV/proyecto-godot-2DAMA.git` (rama principal `main`).
+Remoto `origin`: `https://github.com/CarlosValentinVV/Proyecto-Godot-2DAMA.git` (rama principal `main`).
 **Todo agente que participe en el proyecto debe** crear rama, hacer commits, subir los cambios
 a GitHub y abrir un Pull Request. No se trabaja directamente sobre `main` ni se deja el trabajo
 solo en local.
