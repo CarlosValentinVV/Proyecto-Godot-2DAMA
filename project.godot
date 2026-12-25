@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Operacion Sombra Silenciosa"
 config/description="Prototipo de sigilo 3D con vista cenital inspirado en la jugabilidad de los clasicos de infiltracion."
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/menu.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
 
