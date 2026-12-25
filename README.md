@@ -11,12 +11,22 @@ neutralizar o rodar, alerta, evasión, herido e impacto. Los 12 fotogramas está
 `assets/ui/grulla_flipbook.jpg`; el código que los recorta y anima es
 `scripts/ui/portrait_flipbook.gd`.
 
+## Menú principal
+Al arrancar se muestra el **menú de inicio** (`scenes/menu.tscn`), con la música de
+`assets/audio/music/Menu.wav` en bucle, el estilo CRT del juego y tres opciones:
+**Iniciar misión** (funde a negro y entra en la partida), **Controles** (muestra/oculta
+la lista de controles) y **Salir**. Se maneja con ratón o con W/S y Enter; Esc cierra la
+ayuda. Dentro de la partida, **M** vuelve al menú principal (también desde la pausa o
+la pantalla final).
+
 ## Ejecutar
 1. Instala Godot 4.7 (versión estándar, no .NET).
 2. Abre Godot → *Importar* → selecciona `project.godot` → pulsa **F5**.
    O desde terminal: `godot --path .`
 
 Test automático: `godot --headless --path . --fixed-fps 60 -s res://tests/smoke_test.gd`
+
+Test del menú: `godot --headless --path . -s res://tests/menu_test.gd`
 
 Validar el mapa tras editarlo: `python tools/validate_map.py`
 
@@ -38,6 +48,7 @@ Galería de modelos (personajes y armas): `godot --path . res://scenes/model_gal
 | Rueda del ratón | Zoom |
 | Esc / P | Pausa |
 | R | Reiniciar |
+| M | Volver al menú principal (en partida, pausa o pantalla final) |
 | H | Mostrar/ocultar ayuda |
 
 ## Consejos
