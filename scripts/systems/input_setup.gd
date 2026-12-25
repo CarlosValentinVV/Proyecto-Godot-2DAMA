@@ -14,6 +14,7 @@ const ACTIONS := {
 	"knock": [KEY_Q],
 	"takedown": [KEY_E, KEY_SPACE],
 	"restart": [KEY_R],
+	"menu": [KEY_M],
 	"pause": [KEY_ESCAPE, KEY_P],
 	"help": [KEY_H],
 	"first_person": [KEY_V],

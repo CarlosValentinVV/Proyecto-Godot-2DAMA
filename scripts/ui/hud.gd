@@ -15,8 +15,8 @@ Clic der. / F — apuntar · Clic izq. / Espacio — disparar
 X — dardos tranquilizantes / munición letal
 Rueda — zoom · V — primera persona (clic para disparar)
 Empuja contra un muro — apoyarte (cámara de esquina)
-Esc/P — pausa
-R — reiniciar · H — ocultar ayuda"""
+Esc/P — pausa · R — reiniciar
+M — menú principal · H — ocultar ayuda"""
 
 var game
 
@@ -134,7 +134,7 @@ func _ready() -> void:
 	_crosshair.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_crosshair.visible = false
 
-	_pause = _label("PAUSA\n\nEsc / P para continuar", 44, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	_pause = _label("PAUSA\n\nEsc / P — continuar\nR — reiniciar · M — menú principal", 44, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	_pause.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	root.add_child(_pause)
 	_pause.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -184,7 +184,7 @@ func show_end(success: bool, stats_text: String) -> void:
 	_pause.visible = false
 	_end_title.text = "MISIÓN CUMPLIDA" if success else "MISIÓN FALLIDA"
 	_end_title.add_theme_color_override("font_color", Color(0.4, 1.0, 0.5) if success else Color(1.0, 0.3, 0.25))
-	_end_stats.text = stats_text + "\n\nPulsa R para volver a intentarlo"
+	_end_stats.text = stats_text + "\n\nR — reintentar · M — menú principal"
 
 
 func _process(delta: float) -> void:
@@ -269,7 +269,11 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("restart"):
+	if event.is_action_pressed("menu"):
+		get_tree().paused = false
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		get_tree().change_scene_to_file("res://scenes/menu.tscn")
+	elif event.is_action_pressed("restart"):
 		get_tree().paused = false
 		get_tree().reload_current_scene()
 	elif event.is_action_pressed("pause") and not game.game_over:
