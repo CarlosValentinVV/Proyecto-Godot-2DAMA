@@ -535,15 +535,24 @@ func _pick_search_point() -> void:
 	_scan_time = 0.0
 
 
-func _shoot(p, dist: float) -> void:
-	_shot_timer = SHOT_INTERVAL
+## Probabilidad de acertar al jugador `p` a `dist` metros: baja con la distancia y
+## según su postura. Rodar esquivando disparos es más efectivo (ROLL_HIT_CHANCE).
+func _hit_chance_against(p, dist: float) -> float:
 	var hit_chance := clampf(0.85 - dist * 0.035, 0.3, 0.85)
-	if p.is_prone:
+	if p.is_rolling:
+		hit_chance *= p.ROLL_HIT_CHANCE
+	elif p.is_prone:
 		hit_chance *= 0.6
 	elif p.is_crouching:
 		hit_chance *= 0.8
 	if p.is_running:
 		hit_chance *= 0.7
+	return hit_chance
+
+
+func _shoot(p, dist: float) -> void:
+	_shot_timer = SHOT_INTERVAL
+	var hit_chance := _hit_chance_against(p, dist)
 	var hit := randf() < hit_chance
 	var muzzle: Vector3 = _visual.get_muzzle_position()
 	var end: Vector3 = p.global_position + Vector3(0, 1.0, 0)
