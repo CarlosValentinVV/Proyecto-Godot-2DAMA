@@ -105,8 +105,8 @@ func update_state(first_person: bool) -> void:
 			mode = AimMode.MOUSE
 		elif Input.is_action_pressed("aim"):
 			mode = AimMode.KEYS
-	if mode != AimMode.NONE and (player.is_prone or player.is_changing_stance()):
-		if player.is_prone and (Input.is_action_just_pressed("aim") or Input.is_action_just_pressed("aim_mouse")):
+	if mode != AimMode.NONE and (player.is_prone or player.is_changing_stance() or player.is_rolling):
+		if player.is_prone and not player.is_rolling and (Input.is_action_just_pressed("aim") or Input.is_action_just_pressed("aim_mouse")):
 			game.show_message("Tumbado no puedes apuntar: agáchate (C) o usa la primera persona (V)", 2.0)
 		mode = AimMode.NONE
 	if mode != AimMode.NONE and not aiming:
@@ -123,6 +123,8 @@ func update_state(first_person: bool) -> void:
 func tick(delta: float, first_person: bool) -> void:
 	_cooldown = maxf(0.0, _cooldown - delta)
 	_hint_cooldown -= delta
+	if player.is_rolling:
+		return  # rodando no se apunta, no se dispara ni se cambia de munición
 	if Input.is_action_just_pressed("switch_ammo"):
 		switch_ammo()
 	var click := Input.is_action_just_pressed("fire")

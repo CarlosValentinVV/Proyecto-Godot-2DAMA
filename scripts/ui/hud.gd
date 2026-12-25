@@ -9,8 +9,8 @@ const Portrait = preload("res://scripts/ui/portrait_flipbook.gd")
 const CONTROLS_TEXT := """WASD / Flechas — moverse
 Shift — correr (pasos más ruidosos)
 C / Ctrl — agacharse · Z — tumbarse
-Q — golpear pared (atrae guardias)
-E / Espacio — neutralizar por la espalda
+Espacio en movimiento — rodar (dash) · Q — golpear pared
+E — neutralizar por la espalda (Espacio quieto también)
 Clic der. / F — apuntar · Clic izq. / Espacio — disparar
 X — dardos tranquilizantes / munición letal
 Rueda — zoom · V — primera persona (clic para disparar)
@@ -195,7 +195,9 @@ func _process(delta: float) -> void:
 	_health_fill.bg_color = Color(0.9, 0.25, 0.2).lerp(Color(0.3, 0.9, 0.5), p.health / 100.0)
 
 	var stance := "DE PIE"
-	if p.is_prone:
+	if p.is_rolling:
+		stance = "RODANDO"
+	elif p.is_prone:
 		stance = "TUMBADO"
 	elif p.is_crouching:
 		stance = "AGACHADO"
@@ -212,7 +214,10 @@ func _process(delta: float) -> void:
 		env_note = " · la maquinaria los tapa"
 	elif factor > 1.0:
 		env_note = " · pasarela metálica"
-	if not p.is_moving or noise <= 0.0:
+	if p.is_rolling:
+		_noise.text = "Rodada: ruido de %.1f m" % p.get_roll_noise_radius() + env_note
+		_noise.add_theme_color_override("font_color", Color(1.0, 0.75, 0.35))
+	elif not p.is_moving or noise <= 0.0:
 		_noise.text = "Pasos: silenciosos" + env_note
 		_noise.add_theme_color_override("font_color", Color(0.6, 0.9, 0.7))
 	elif noise < 5.0:

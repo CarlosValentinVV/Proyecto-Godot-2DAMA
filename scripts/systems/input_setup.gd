@@ -13,6 +13,8 @@ const ACTIONS := {
 	"prone": [KEY_Z],
 	"knock": [KEY_Q],
 	"takedown": [KEY_E, KEY_SPACE],
+	# Espacio con movimiento rueda (dash); quieto (o con E) neutraliza. Lo decide player.gd.
+	"dash": [KEY_SPACE],
 	"restart": [KEY_R],
 	"menu": [KEY_M],
 	"pause": [KEY_ESCAPE, KEY_P],

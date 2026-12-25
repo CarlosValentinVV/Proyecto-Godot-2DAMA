@@ -1,6 +1,6 @@
 # AGENTS.md — Nota de traspaso para la siguiente IA
 
-Última actualización: 2026-12-25 (sesión 12: menú principal con música, controles y vuelta con M).
+Última actualización: 2026-12-25 (sesiones 11 y 12: rodada / dash con Espacio en movimiento y menú principal con música, controles y vuelta con M).
 
 ## 1. Descripción general y objetivos
 **"Operación Sombra Silenciosa"** es un prototipo **original** de sigilo en 3D con cámara
@@ -50,7 +50,7 @@ scripts/
   level/level_data.gd         MAPA ASCII, guardias, cámaras, focos, grúa, cajas de munición y peligros <- editar aquí el nivel
   level/level_builder.gd      Genera geometría + utilidades de rejilla + A* + puerta + esquinas
   level/furnace_hazards.gd    Vapor, grúa, maquinaria, metal fundido (animación, daño, ruido, sombra)
-  player/player.gd            Posturas (de pie/agachado/tumbado), pasos con ruido, apoyo en pared, apuntado, vida
+  player/player.gd            Posturas (de pie/agachado/tumbado), rodada (dash), pasos con ruido, apoyo en pared, apuntado, vida
   player/pistol.gd            Pistola S-9: munición (dardos/letal), apuntado ratón/teclado, disparos, láser
   enemies/guard.gd            IA del guardia (máquina de estados + detección)
   enemies/vision_cone.gd      Cono de visión en el suelo recortado por muros (lo usa el radar)
@@ -70,13 +70,48 @@ scripts/
   models/weapon_models.gd     Fusil K-7, pistola S-9 silenciada, cuchillo, funda y vaina
   models/humanoid_model.gd    Humanoide articulado (AGENT/GUARD), animación procedural, IK de brazos (fusil y pistola)
   tools/model_gallery.gd      Escena de galería con cámara orbital
-tests/smoke_test.gd           Test headless (carga, alto horno, posturas, detección, pared, 1.ª persona, pistola, retrato flipbook)
+tests/smoke_test.gd           Test headless (carga, alto horno, posturas, detección, pared, 1.ª persona, pistola, rodada, retrato flipbook)
 tests/menu_test.gd            Test headless del menú (música/bucle, botones, controles, inicio de partida y vuelta con M)
 tools/validate_map.py         Validador del mapa y de las cajas de munición (python tools/validate_map.py)
 ```
 
 ## 4. Estado actual
 **Terminado**
+- **Rodada / dash (sesión 11)** — `scripts/player/player.gd`, `input_setup.gd`, `humanoid_model.gd`, `pistol.gd`, `guard.gd`, `sfx.gd`, `hud.gd`, `portrait_flipbook.gd`:
+  - **Espacio mientras te mueves** (de pie o agachado, con dirección de movimiento) inicia
+    una voltereta hacia delante: `ROLL_SPEED` 9 m/s durante `ROLL_TIME` 0.5 s (≈4.5 m, la
+    misma distancia con y sin Shift), en la dirección en que te movías aunque sueltes las
+    teclas. Quieto, Espacio sigue siendo neutralizar; **E neutraliza siempre** (también en
+    movimiento si no estás rodando). Apuntando, Espacio/E sigue disparando (lo gestiona
+    `pistol.gd`). No se rueda tumbado, apuntando, en primera persona, en transición de
+    postura ni en recarga; el intento fallido muestra mensaje y ese Espacio no neutraliza.
+  - **Recarga** `ROLL_COOLDOWN` 1.0 s contada desde el inicio: no se encadenan rodadas
+    (0.5 s rodando + 0.5 s de margen). `roll_cooldown` es visible para el HUD.
+  - **Sigilo**: mientras rueda `is_low_profile()` es true (no te notan por la espalda),
+    `get_visibility_factor()` = `ROLL_VISIBILITY` 0.7 (x0.35 en sombra; más llamativo que
+    agachado 0.45, menos que de pie 1.0), `get_target_point()` baja a `ROLL_TARGET_HEIGHT`
+    0.6 m, los disparos enemigos aciertan con `ROLL_HIT_CHANCE` 0.6
+    (`guard._hit_chance_against`), y el impulso emite **un solo ruido** de radio
+    `ROLL_NOISE_RADIUS` 4.0 m modulado por `hazards.noise_factor` (maquinaria/pasarela) con
+    sonido sintetizado `"roll"`; durante la rodada no se cuentan pasos.
+  - La rodada cancela el apuntado (`pistol.cancel()`), bloquea apuntar/disparar/cambiar
+    munición, salir de la pared y cambiar de postura; conserva la postura (agachado sigue
+    agachado). Al morir o desactivarse el input se cancela (`_cancel_roll`).
+  - **Animación** (`humanoid_model._apply_roll_pose`): el modelo se acurruca en una bola
+    (cadera a 0.5 m, rodillas al pecho, brazos abrazándolas, cabeza metida) y gira una
+    vuelta completa hacia delante (-X) alrededor del centro de la bola (0.58 m de alto,
+    0.18 m por delante), con el giro retardado al principio (`t - sin(TAU·t)/TAU`) para que
+    primero se acurruque sin atravesar el suelo; la pistola desenfundada se guarda en la
+    funda mientras `tuck > 0.5`. En progreso 0 y 1 el giro es múltiplo de 2π y la pose
+    enlaza con la normal. Comprobado con capturas reales (hoja de poses laterales y
+    fotogramas del juego): la altura mínima de las mallas no baja de ~-0.1 m.
+  - **HUD**: la postura muestra "RODANDO" y la línea de ruido "Rodada: ruido de X m"; la
+    ayuda menciona "Espacio en movimiento — rodar (dash)". En el retrato, arrancar una
+    rodada dispara el gesto `effort` (¡ACCIÓN!) 0.3 s (`EFFORT_ROLL_TIME`) mediante el
+    flanco de subida de `player.is_rolling` en `_watch_game` (sin estado nuevo).
+  - Probado con el test de humo (24 comprobaciones nuevas de la rodada, todas OK) y
+    `python tools/validate_map.py` (mapa correcto). En el test se usa la zona despejada
+    `Vector3(5, 0, 43)` (celda (2,21) de la franja sur).
 - **Menú principal (sesión 12)** — `scripts/ui/main_menu.gd`, `scenes/menu.tscn`,
   `assets/audio/music/Menu.wav` (+`.import`), `project.godot`, `scripts/ui/hud.gd`,
   `scripts/systems/input_setup.gd`, `tests/menu_test.gd`:
@@ -97,7 +132,8 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
     música, espera 0.15 s (para que el servidor de audio suelte la reproducción; si no,
     Godot avisa de instancias filtradas al cerrar) y llama a `quit()`.
   - **CONTROLES** muestra/oculta a la derecha un panel con `Hud.CONTROLS_TEXT` (se reutiliza
-    la lista del HUD; `Esc` lo cierra). La ayuda sale de la pausa/final del HUD.
+    la lista del HUD; `Esc` lo cierra). La ayuda sale de la pausa/final del HUD. Tras la
+    fusión con la sesión 11, esa lista incluye también la rodada (Espacio en movimiento).
   - **Vuelta al menú desde la partida**: acción `menu` (M) en `InputSetup.ACTIONS`; el HUD
     la atiende en `_unhandled_input` (también en pausa o con la pantalla final, porque el
     HUD es `PROCESS_MODE_ALWAYS`): quita la pausa, libera el ratón y cambia a
@@ -110,9 +146,10 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
     test de humo y con capturas reales 1280x720 del menú y del panel de controles. Queda
     por probar en partida real: el volumen de la música (-6 dB), el fundido con audio real
     y el aspecto en otras resoluciones.
-  - Nota de ramas: la rodada (sesión 11) vive en `feature/dash-rodada` con PR abierto
-    sobre `main`; al fusionarla puede haber conflictos con este menú en `AGENTS.md`,
-    `README.md`, `scripts/ui/hud.gd` (textos de controles/pausa) y `tests/smoke_test.gd`.
+  - **Fusión con la rodada (sesión 11)**: los conflictos de `AGENTS.md`, `README.md`,
+    `scripts/ui/hud.gd` y `tests/smoke_test.gd` se resolvieron conservando ambos trabajos;
+    la lista de controles del HUD y el panel del menú muestran las dos teclas nuevas
+    (Espacio en movimiento = rodar, M = menú principal).
 - **Retrato flipbook del HUD (sesión 10)** — `scripts/ui/portrait_flipbook.gd` + `assets/ui/grulla_flipbook.jpg`:
   - Hoja aportada por el usuario, 4 columnas x 3 filas = 12 fotogramas (2304x1728 de origen,
     paso 576 px). Cada fotograma útil mide 538x538 y empieza en (18, 18) de su celda: así se
@@ -127,14 +164,15 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
     `_draw()` (queda por debajo del filtro CRT, como el resto del HUD). `size`, `PANEL_SIZE`.
   - Estados y prioridad (`_pick_state`, de mayor a menor): `hurt` (¡IMPACTO!, 0.85 s tras
     bajar la vida) > `alert` (fase 1) > `effort` (¡ACCIÓN!, 0.34 s al disparar / 0.45 s al
-    neutralizar) > `evasion` (fase 2) > `aim` (pistola apuntando) > `talk` (RADIO) >
+    neutralizar / 0.3 s al iniciar una rodada) > `evasion` (fase 2) > `aim` (pistola apuntando) > `talk` (RADIO) >
     `wounded` (HERIDO, vida < 35) > `calm` (EN CALMA). Cada estado tiene su secuencia
     `SEQUENCES[estado] = [[fotograma, segundos], ...]` en bucle y su color de acento
     (`STATE_INFO`) y tinte (`STATE_TINT`); en alerta/impacto tiembla y parpadea en rojo.
   - `say(duration)` lo pone a hablar; `hud.show_message()` lo llama con la duración del
     mensaje. `shout()` es el gesto de esfuerzo. `_watch_game()` detecta solo los eventos sin
     tocar `player.gd`/`main.gd`: bajadas de `player.health`, incrementos de
-    `player.pistol.shots_fired`, de `game.kos + game.kills` y cambios de `alert.phase`.
+    `player.pistol.shots_fired`, de `game.kos + game.kills`, cambios de `alert.phase` y el
+    flanco de subida de `player.is_rolling` (rodada).
   - `preview_state` (vacío por defecto) fuerza un estado para pruebas y capturas. El test de
     humo usa una segunda instancia con un `game` simulado (diccionarios) para comprobar la
     máquina de estados sin depender de los guardias. Verificado en ejecución con capturas
@@ -301,13 +339,27 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
 - Sesión 10: el retrato sí se ejecutó (test de humo + capturas a 1280x720 con el binario de
   siempre). Lo que no se ha probado es renderizar la hoja en web/móvil ni con otra relación
   de aspecto; el panel está anclado arriba a la izquierda con offsets fijos, igual que el radar.
+- Sesión 11: la rodada se probó con el test de humo, `validate_map.py` y capturas reales
+  (1280x720) de la voltereta en el juego y en una hoja de poses. Queda por probar en
+  partida real: sensación del impulso/recarga, si la voltereta se lee bien bajo el filtro
+  CRT, el choque contra esquinas (la voltereta se completa en el sitio), el sonido `"roll"`
+  sintetizado y el gesto del retrato durante la rodada.
 - Sesión 12: el menú se probó con `tests/menu_test.gd` (headless, sin fugas al salir), el
   test de humo y capturas reales 1280x720 del menú y del panel de controles. Queda por
   comprobar en partida real: el volumen de la música (`volume_db = -6.0` en `main_menu.gd`),
   que el fundido de 0.35 s y el cierre con audio real suenen limpios, y el aspecto en otras
   relaciones de aspecto (el menú usa márgenes fijos de 72 px y una columna de 540 px).
+- Sesión 13 (fusión de la rodada con el menú): conflictos resueltos a mano en `AGENTS.md`
+  y `scripts/ui/hud.gd`; el auto-merge combinó `README.md`, `scripts/systems/input_setup.gd`
+  y `tests/smoke_test.gd`. Verificado en `main` con el test de humo, `tests/menu_test.gd`
+  y `validate_map.py` tras la fusión.
 
 **Pendiente / ideas**
+- Rodada: afinar `ROLL_SPEED`, `ROLL_TIME`, `ROLL_COOLDOWN`, `ROLL_NOISE_RADIUS`,
+  `ROLL_VISIBILITY` y `ROLL_HIT_CHANCE` (constantes al principio de `player.gd`) tras
+  probarla en partida; si se cambia la tecla, tocar `InputSetup.ACTIONS` (`dash` y
+  `takedown`) y la ayuda del HUD. La colisión sigue siendo la cápsula de pie durante la
+  voltereta (solo cambia la pose visual): se puede pasar por huecos de 1 celda como de pie.
 - Menú: opciones de volumen y pantalla completa, récords/mejores tiempos y música de fondo
   durante la partida (de momento solo suena la del menú). Se pueden añadir más botones o
   estados al fondo dibujado en `main_menu.gd` (`_draw`).
@@ -352,6 +404,13 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
 - **Detección gradual** (0..1) en lugar de instantánea: da margen para reaccionar.
   Velocidad = base × distancia × postura × movimiento × sombra (ver `guard.gd`,
   `player.get_visibility_factor()`). A 0.3 el guardia sospecha e investiga; a 1.0, alerta.
+- **Rodada con Espacio + movimiento en vez de una tecla propia**: reutiliza el lenguaje de
+  los clásicos (moverse + acción) y deja Espacio como neutralizar cuando estás quieto; E
+  sigue siendo neutralizar siempre. Es una herramienta de reposicionamiento arriesgada
+  (hace ruido y te detectan algo más rápido que agachado) y no una huida gratis: la recarga
+  de 1 s y el perfil bajo mientras ruedas invitan a cruzarse con la espalda de un guardia o
+  esquivar un disparo, no a encadenar volteretas. La voltereta es procedural (sin assets)
+  y se resuelve en el modelo con una función aparte para no tocar la animación de paso.
 - **Alerta global** (`alert_manager.gd`): todos los guardias persiguen la última posición
   conocida; si nadie te ve durante 6 s -> evasión (18 s de búsqueda) -> normal.
 - **No se puede salir con alerta activa** (el montacargas se detiene): obliga a esconderse.
@@ -414,10 +473,11 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
   `tests/smoke_test.gd` (guardias usados, esquina de prueba, muro de la prueba de pared).
 - Controles: WASD/flechas, Shift correr, C/Ctrl agacharse, Z tumbarse, V primera persona,
   empujar contra un muro para apoyarse, Q golpear pared,
-  E/Espacio neutralizar, clic derecho/F apuntar, clic izquierdo (o Espacio apuntando)
-  disparar, X cambiar munición, rueda zoom, Esc/P pausa, R reiniciar, M volver al menú
-  principal, H ayuda. En el menú: W/S/flechas o ratón para elegir, Enter/Espacio para
-  confirmar, Esc cierra el panel de controles.
+  **Espacio en movimiento rodar (dash)**, E/Espacio quieto neutralizar, clic derecho/F
+  apuntar, clic izquierdo (o Espacio apuntando) disparar, X cambiar munición, rueda zoom,
+  Esc/P pausa, R reiniciar, M volver al menú principal, H ayuda. En el menú:
+  W/S/flechas o ratón para elegir, Enter/Espacio para confirmar, Esc cierra el panel de
+  controles.
   Las acciones de ratón se registran en `InputSetup.MOUSE_ACTIONS`.
 
 ## 7. Problemas conocidos y próximos pasos

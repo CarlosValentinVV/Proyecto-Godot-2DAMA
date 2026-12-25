@@ -3,11 +3,14 @@ extends SceneTree
 ##   godot --headless --path . --fixed-fps 60 -s res://tests/smoke_test.gd
 ## Comprueba que la escena carga, que la neutralización funciona, que un guardia detecta
 ## al jugador si se planta delante de él, el apoyo en la pared (también en diagonal), la
-## pistola (dardo -> aturdido -> dormido, bala letal, munición) y el retrato flipbook del
-## HUD (fotogramas, estados y prioridades). Sale con código 1 si falla.
+## pistola (dardo -> aturdido -> dormido, bala letal, munición), la rodada (dash) y el
+## retrato flipbook del HUD (fotogramas, estados y prioridades). Sale con código 1 si falla.
+
+const InputSetup = preload("res://scripts/systems/input_setup.gd")
 
 var main
 var frame := 0
+var roll_x_mid := 0.0
 var failures: Array[String] = []
 var portrait  # portrait_flipbook.gd del HUD (se toma en el primer fotograma de prueba)
 var probe  # segunda instancia del retrato, con un "game" simulado, para la máquina de estados
@@ -247,6 +250,83 @@ func _process(_delta: float) -> bool:
 			_check(pl.pistol.ammo[0] == 9 and main.ammo_pickups.size() == 2, "recoger la caja suma 4 dardos")
 			Input.action_release("aim")
 		500:
+			print("[smoke] Rodada (dash)")
+			var pl = main.player
+			pl._cancel_roll()
+			pl.roll_cooldown = 0.0
+			pl._exit_wall_press()
+			pl._transition_timer = 0.0
+			pl._set_stance(0)
+			pl.global_position = Vector3(5, 0, 43)  # celda (2, 21), zona de inicio despejada
+			pl.rotation.y = 0.0
+			main.camera.set_first_person(false)
+			_check(InputSetup.ACTIONS["dash"].has(KEY_SPACE) and InputSetup.ACTIONS["takedown"].has(KEY_SPACE) and InputSetup.ACTIONS["takedown"].has(KEY_E), "Espacio en movimiento rueda; E neutraliza siempre")
+			Input.action_press("move_right")
+			Input.action_press("dash")
+			Input.action_press("takedown")  # Espacio dispara ambas acciones: debe rodar, no neutralizar
+		504:
+			Input.action_press("aim")  # apuntar no debe funcionar mientras se rueda
+		506:
+			var pl = main.player
+			_check(pl.is_rolling, "Espacio en movimiento inicia la rodada")
+			_check(pl.global_position.x > 5.3, "la rodada avanza en la dirección del movimiento")
+			_check(not main.hud._message.text.begins_with("Acércate"), "el Espacio de rodar no intenta neutralizar")
+			_check(absf(pl._visual.rotation.x) > 0.1 and absf(pl._visual.position.y) > 0.01, "el modelo gira y se eleva durante la voltereta")
+			_check(pl.is_low_profile() and absf(pl.get_target_point().y - pl.global_position.y - pl.ROLL_TARGET_HEIGHT) < 0.01, "rodando eres perfil bajo y el punto de visión baja")
+			_check(absf(pl.get_visibility_factor() - pl.ROLL_VISIBILITY) < 0.001, "rodando te detectan algo más despacio que de pie")
+			var base_chance: float = clampf(0.85 - 5.0 * 0.035, 0.3, 0.85)
+			var roll_chance: float = main.guards[0]._hit_chance_against(pl, 5.0)
+			_check(absf(roll_chance - base_chance * pl.ROLL_HIT_CHANCE) < 0.001, "rodando es más difícil de alcanzar por los disparos")
+			_check(pl.get_roll_noise_radius() > 0.0, "el impulso de la rodada hace ruido")
+			_check(not pl.pistol.aiming, "no se puede apuntar mientras se rueda")
+			_check(portrait.effort_timer > 0.0, "la rodada dispara el gesto ¡ACCIÓN! del retrato")
+			roll_x_mid = pl.global_position.x
+			Input.action_release("aim")
+			Input.action_release("move_right")
+			Input.action_release("takedown")
+		508:
+			Input.action_release("dash")
+		520:
+			var pl = main.player
+			_check(pl.is_rolling and pl.global_position.x > roll_x_mid + 0.5, "la rodada sigue en su dirección aunque se suelte el movimiento")
+			_check(main.hud._stance.text.begins_with("RODANDO") and main.hud._noise.text.begins_with("Rodada"), "el HUD muestra RODANDO y el ruido de la rodada")
+		538:
+			var pl = main.player
+			_check(not pl.is_rolling and absf(pl.global_position.x - 9.5) < 0.25, "la rodada recorre 4.5 m (9 m/s durante 0.5 s)")
+			_check(absf(pl._visual.rotation.x) < 0.01 and pl._visual.position.length() < 0.01, "al acabar la voltereta el modelo vuelve a estar de pie")
+			_check(not pl.is_low_profile() and absf(pl.get_target_point().y - pl.global_position.y - 1.3) < 0.01, "de pie otra vez, el punto de visión vuelve a 1.3 m")
+			_check(pl.roll_cooldown > 0.0, "la rodada tiene recarga")
+			Input.action_press("move_left")
+			Input.action_press("dash")
+		542:
+			Input.action_release("dash")
+		543:
+			var pl = main.player
+			_check(not pl.is_rolling and pl.global_position.x < 9.5, "en recarga no se encadena otra rodada (solo se camina)")
+			Input.action_release("move_left")
+			pl._cancel_roll()
+			pl.roll_cooldown = 0.0
+			pl._transition_timer = 0.0
+			pl._set_stance(2)  # tumbado: no se puede rodar
+			var started: bool = pl._try_start_roll(Vector3.RIGHT)
+			_check(not started and not pl.is_rolling, "tumbado no puede rodar")
+			pl._set_stance(0)
+			pl._transition_timer = 0.0
+			pl._set_stance(1)  # agachado
+			pl.global_position = Vector3(5, 0, 43)
+			pl.rotation.y = 0.0
+			Input.action_press("move_up")
+			Input.action_press("dash")
+		547:
+			var pl = main.player
+			_check(pl.is_rolling and pl.is_crouching and pl.global_position.z < 42.7, "agachado también puede rodar y sigue agachado")
+			Input.action_release("move_up")
+			Input.action_release("dash")
+		580:
+			var pl = main.player
+			_check(not pl.is_rolling and pl.is_crouching and absf(pl.global_position.z - 38.5) < 0.25, "la rodada agachada cubre 4.5 m y termina agachado")
+			_check(absf(pl._visual.rotation.x) < 0.01, "tras la rodada agachada el modelo queda erguido en su postura")
+		590:
 			if failures.is_empty():
 				print("[smoke] TODO CORRECTO")
 				quit(0)
