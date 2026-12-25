@@ -23,6 +23,8 @@ func _ready() -> void:
 	_streams["step"] = _make([[95.0, 0.07]], 0.55, "thump")
 	_streams["step_run"] = _make([[120.0, 0.08]], 0.75, "thump")
 	_streams["crawl"] = _make([[1.0, 0.22]], 0.45, "rustle")
+	# Rodada: golpe sordo al impulsarse + roce de tela con envolvente en arco.
+	_streams["roll"] = _make([[82.0, 0.34]], 0.6, "roll")
 	# Alto horno: siseo de vapor, golpe metálico de pasarela, grito de caída.
 	_streams["steam"] = _make([[1.0, 1.6]], 0.4, "hiss")
 	_streams["steam_warn"] = _make([[1.0, 0.6]], 0.15, "hiss")
@@ -86,6 +88,11 @@ func _make(segments: Array, volume: float, wave: String) -> AudioStreamWAV:
 					# Ruido filtrado con ataque instantáneo y caída rápida (disparo silenciado).
 					low = lerpf(low, rng.randf_range(-1.0, 1.0), 0.35)
 					s = low * 2.5 * pow(env, 3.0)
+				"roll":
+					# Rodada: golpe grave que cae + roce de tela en arco (sube y baja).
+					low = lerpf(low, rng.randf_range(-1.0, 1.0), 0.2)
+					var arc := sin(PI * float(i) / count)
+					s = sin(TAU * freq * t * (1.0 - 0.35 * float(i) / count)) * pow(env, 5.0) * 1.1 + low * 3.0 * arc
 			var v := int(clampf(s * volume * (0.4 + 0.6 * env), -1.0, 1.0) * 32767.0)
 			data.encode_s16(start + i * 2, v)
 	var wav := AudioStreamWAV.new()

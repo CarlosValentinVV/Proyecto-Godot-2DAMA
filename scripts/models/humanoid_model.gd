@@ -16,7 +16,8 @@ extends Node3D
 ##   GUARD  uniforme oliva, chaleco táctico, casco, pasamontañas con visor y fusil.
 ##          Sus brazos sujetan el fusil mediante IK de dos huesos.
 ##
-## Uso: model.update_pose(delta, velocidad_horizontal, agachado, apuntando)
+## Uso: model.update_pose(delta, velocidad_horizontal, agachado, apuntando, tumbado,
+##                        rodando, progreso_rodada)
 ##      model.set_down(true)  -> tumbado (inconsciente / abatido)
 
 const Kit = preload("res://scripts/models/model_kit.gd")
@@ -32,6 +33,12 @@ const FOREARM := 0.27
 const SHOULDER_X := 0.21
 const SHOULDER_Y := 0.45
 const CROUCH_DROP := 0.32
+# Rodada: cadera baja y cuerpo acurrucado en una bola. La bola gira sobre su centro,
+# situado a esta altura y un poco por delante del origen del modelo, para no atravesar
+# el suelo.
+const ROLL_HIPS_HEIGHT := 0.5
+const ROLL_BALL_HEIGHT := 0.58
+const ROLL_BALL_FORWARD := 0.18
 
 # Poses del fusil respecto a la columna: [posición, rotación en grados]
 const RIFLE_LOW := [Vector3(0.08, 0.27, -0.2), Vector3(-30, 15, 0)]
@@ -208,8 +215,9 @@ func _dress_guard() -> void:
 
 ## Actualiza la pose. speed en m/s; aiming: el guardia se lleva el fusil al hombro y el
 ## agente desenfunda la pistola y la sujeta a dos manos;
-## prone tumba al personaje boca abajo y anima el arrastre (solo lo usa el agente).
-func update_pose(delta: float, speed: float, crouching: bool, aiming := false, prone := false) -> void:
+## prone tumba al personaje boca abajo y anima el arrastre (solo lo usa el agente);
+## rolling + roll_progress (0..1) hacen la voltereta de la rodada (agente).
+func update_pose(delta: float, speed: float, crouching: bool, aiming := false, prone := false, rolling := false, roll_progress := 0.0) -> void:
 	_time += delta
 	if _down:
 		return
@@ -261,6 +269,43 @@ func update_pose(delta: float, speed: float, crouching: bool, aiming := false, p
 		_apply_wall_pose(delta)
 
 	_apply_prone_pose()
+	_apply_roll_pose(rolling, roll_progress)
+
+
+## Voltereta hacia delante de la rodada (progress 0..1). El cuerpo se acurruca (cadera
+## baja, rodillas al pecho, brazos abrazándolas) y todo el modelo gira una vuelta
+## completa sobre su eje lateral (-X, hacia delante) alrededor del centro de la bola.
+## El giro se retrasa al principio y frena al final (t - sin(TAU·t)/TAU) para que primero
+## se acurruque y no bucee contra el suelo; la traslación mantiene el centro de la bola
+## (0, altura, -adelante) en el sitio mientras gira. En progress 0 y 1 el giro es
+## múltiplo de TAU y el acurrucamiento nulo, así que la pose enlaza con la normal.
+func _apply_roll_pose(rolling: bool, progress: float) -> void:
+	if not rolling:
+		return
+	var t := clampf(progress, 0.0, 1.0)
+	var tuck := pow(sin(PI * t), 0.8)  # 0 -> 1 (a mitad) -> 0
+	var turn := t - sin(TAU * t) / TAU
+	var angle := -TAU * turn
+	rotation.x = angle
+	var c := ROLL_BALL_HEIGHT
+	var zc := -ROLL_BALL_FORWARD
+	position = Vector3(0.0, c - c * cos(angle) + zc * sin(angle), zc - c * sin(angle) - zc * cos(angle))
+	hips.position.y = lerpf(HIP_HEIGHT, ROLL_HIPS_HEIGHT, tuck)
+	hips.rotation = hips.rotation.lerp(Vector3.ZERO, tuck)
+	spine.rotation = spine.rotation.lerp(Vector3(-1.25, 0.0, 0.0), tuck)
+	head.rotation = head.rotation.lerp(Vector3(0.65, 0.0, 0.0), tuck)
+	for i in 2:
+		var side := -1.0 if i == 0 else 1.0
+		hip_joints[i].rotation = hip_joints[i].rotation.lerp(Vector3(1.9, 0.0, 0.08 * side), tuck)
+		knees[i].rotation = knees[i].rotation.lerp(Vector3(-2.3, 0.0, 0.0), tuck)
+		ankles[i].rotation = ankles[i].rotation.lerp(Vector3(0.35, 0.0, 0.0), tuck)
+		shoulders[i].rotation = shoulders[i].rotation.lerp(Vector3(1.1, 0.0, 0.25 * side), tuck)
+		elbows[i].rotation = elbows[i].rotation.lerp(Vector3(1.35, 0.0, 0.0), tuck)
+	# Durante la voltereta la pistola desenfundada se guarda en la funda.
+	if style == Style.AGENT and tuck > 0.5:
+		weapon.visible = false
+		if holstered_pistol:
+			holstered_pistol.visible = true
 
 
 ## Activa la pose de espaldas a la pared. look_side: +1 mira a su derecha, -1 a su izquierda.

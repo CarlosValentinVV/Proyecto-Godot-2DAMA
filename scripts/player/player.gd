@@ -1,7 +1,8 @@
 extends CharacterBody3D
 ## Agente infiltrado ("Grulla").
 ## Controles: WASD/flechas mover, Shift correr, C/Ctrl agacharse, Z tumbarse,
-## Q golpear una pared cercana (atrae guardias), E/Espacio neutralizar por la espalda,
+## **Espacio mientras te mueves: rodar (dash)**, Q golpear una pared cercana (atrae guardias),
+## E/Espacio (quieto) neutralizar por la espalda,
 ## V vista en primera persona (el agente se queda quieto y se mira con ratón/WASD).
 ## Pistola (ver pistol.gd): clic derecho / F apuntar, clic izquierdo / Espacio disparar,
 ## X cambiar entre dardos tranquilizantes y munición letal.
@@ -20,6 +21,13 @@ extends CharacterBody3D
 ##
 ## Cada paso real (según la distancia recorrida) suena y, si es audible, emite un
 ## ruido que los guardias dentro del radio oyen e investigan.
+##
+## Rodada (dash): Espacio mientras te mueves (de pie o agachado). El agente da una
+## voltereta hacia delante a ROLL_SPEED durante ROLL_TIME y recorre ~4.5 m, con
+## ROLL_COOLDOWN s de recarga entre rodadas. Mientras rueda cuenta como perfil bajo
+## (los guardias no lo notan por la espalda), su punto de visión baja y es más
+## difícil de alcanzar por los disparos, pero el impulso hace ruido una sola vez.
+## No se puede rodar tumbado, apuntando, en primera persona ni cuando ya se rueda.
 
 signal died
 signal footstep(radius: float)
@@ -51,6 +59,15 @@ const STEP_NOISE_PRONE := 0.0
 
 const KNOCK_NOISE_RADIUS := 10.0
 
+# Rodada (dash): 9 m/s durante 0.5 s = 4.5 m, con 1 s de recarga desde el inicio.
+const ROLL_SPEED := 9.0
+const ROLL_TIME := 0.5
+const ROLL_COOLDOWN := 1.0
+const ROLL_NOISE_RADIUS := 4.0  # como un paso al correr; lo modula el entorno
+const ROLL_VISIBILITY := 0.7  # multiplicador de detección mientras rueda
+const ROLL_TARGET_HEIGHT := 0.6  # altura del punto de visión (0.25 tumbado, 0.55 agachado)
+const ROLL_HIT_CHANCE := 0.6  # multiplicador de la puntería enemiga contra quien rueda
+
 # Apoyarse en la pared: empujar contra un muro alto durante WALL_PRESS_TIME lo activa.
 const WALL_PRESS_TIME := 0.2
 const WALL_SIDESTEP_SPEED := 2.2
@@ -76,6 +93,9 @@ var is_crouching := false
 var is_prone := false
 var is_running := false
 var is_moving := false
+var is_rolling := false
+var roll_cooldown := 0.0  # segundos que faltan para poder volver a rodar (lo muestra el HUD)
+var roll_direction := Vector3.ZERO
 var is_dead := false
 var has_keycard := false
 var input_enabled := true
@@ -85,6 +105,9 @@ var wall_normal := Vector3.ZERO  # normal del muro (apunta hacia el jugador)
 var wall_side := 0.0  # último sentido de desplazamiento lateral (+1/-1) sobre la tangente
 
 var _press_timer := 0.0
+var _roll_timer := 0.0
+var _roll_progress := 0.0
+var _roll_hint_timer := 0.0
 var _transition_timer := 0.0
 var _step_distance := 0.0
 var _step_count := 0
@@ -121,7 +144,10 @@ func _build_visual() -> void:
 
 func _physics_process(delta: float) -> void:
 	_since_damage += delta
+	roll_cooldown = maxf(0.0, roll_cooldown - delta)
+	_roll_hint_timer = maxf(0.0, _roll_hint_timer - delta)
 	if is_dead or not input_enabled:
+		_cancel_roll()
 		velocity = Vector3.ZERO
 		is_moving = false
 		is_running = false
@@ -133,7 +159,7 @@ func _physics_process(delta: float) -> void:
 	_handle_stance_input()
 	_transition_timer = maxf(0.0, _transition_timer - delta)
 
-	if Input.is_action_just_pressed("first_person"):
+	if Input.is_action_just_pressed("first_person") and not is_rolling:
 		game.camera.set_first_person(not game.camera.is_first_person())
 		if game.camera.is_first_person():
 			_exit_wall_press()
@@ -147,7 +173,16 @@ func _physics_process(delta: float) -> void:
 		rotation.y = game.camera.fp_yaw  # el cuerpo gira con la mirada
 
 	pistol.update_state(first_person)
-	if pistol.aiming:
+	# Rodada: Espacio mientras te mueves (no apuntando, de pie o agachado). Quieto,
+	# Espacio sigue siendo neutralizar; E neutraliza siempre.
+	var roll_requested := false
+	if not is_rolling and not pistol.aiming and not first_person and _transition_timer <= 0.0 \
+			and dir.length() > 0.1 and Input.is_action_just_pressed("dash"):
+		roll_requested = true
+		_try_start_roll(dir)
+	if is_rolling:
+		_process_roll_move(delta)
+	elif pistol.aiming:
 		_exit_wall_press()  # apuntar despega al agente de la pared
 		_process_aim_move(dir, delta)
 	elif is_wall_pressing:
@@ -158,10 +193,11 @@ func _physics_process(delta: float) -> void:
 	_update_footsteps(delta)
 	pistol.tick(delta, first_person)
 
-	if Input.is_action_just_pressed("knock"):
+	if Input.is_action_just_pressed("knock") and not is_rolling:
 		_knock()
 	# Apuntando, Espacio/E disparan (lo gestiona pistol.gd) en lugar de neutralizar.
-	if Input.is_action_just_pressed("takedown") and not pistol.aiming:
+	# Si Espacio se ha usado para rodar (o intentarlo en movimiento), no neutraliza.
+	if Input.is_action_just_pressed("takedown") and not pistol.aiming and not is_rolling and not roll_requested:
 		if stance == Stance.PRONE:
 			game.show_message("Levántate para neutralizar a un guardia", 1.5)
 		else:
@@ -178,7 +214,7 @@ func _physics_process(delta: float) -> void:
 # --- Posturas --------------------------------------------------------------
 
 func _handle_stance_input() -> void:
-	if _transition_timer > 0.0:
+	if _transition_timer > 0.0 or is_rolling:
 		return
 	if Input.is_action_just_pressed("crouch"):
 		match stance:
@@ -233,6 +269,65 @@ func _current_speed() -> float:
 		Stance.PRONE:
 			return PRONE_SPEED
 	return RUN_SPEED if is_running else WALK_SPEED
+
+
+# --- Rodada (dash) ---------------------------------------------------------
+
+## Radio del ruido del impulso de la rodada. La maquinaria lo enmascara y la pasarela
+## metálica lo amplifica igual que los pasos (hazards.noise_factor).
+func get_roll_noise_radius() -> float:
+	return ROLL_NOISE_RADIUS * game.hazards.noise_factor(global_position)
+
+
+## Arranca una voltereta en la dirección de movimiento `dir` si se permite ahora mismo.
+## Devuelve true si ha empezado. (El HUD y los guardias consultan `is_rolling`.)
+func _try_start_roll(dir: Vector3) -> bool:
+	if is_rolling:
+		return false
+	if roll_cooldown > 0.0:
+		if _roll_hint_timer <= 0.0:
+			_roll_hint_timer = 1.0
+			game.show_message("Recuperándote de la rodada (%.1f s)" % roll_cooldown, 1.2)
+		return false
+	if stance == Stance.PRONE or _transition_timer > 0.0:
+		game.show_message("Levántate para rodar", 1.5)
+		return false
+	_exit_wall_press()
+	is_rolling = true
+	is_running = false
+	is_moving = true
+	roll_direction = Vector3(dir.x, 0.0, dir.z).normalized()
+	rotation.y = atan2(-roll_direction.x, -roll_direction.z)  # de frente a la voltereta
+	roll_cooldown = ROLL_COOLDOWN
+	_roll_timer = ROLL_TIME
+	_roll_progress = 0.0
+	_step_distance = 0.0
+	pistol.cancel()
+	game.sfx.play("roll", -3.0)
+	game.alert.make_noise(global_position, get_roll_noise_radius())
+	return true
+
+
+## Avanza la rodada a velocidad fija durante ROLL_TIME. Si choca contra un muro,
+## move_and_slide frena el avance pero la voltereta se completa en el sitio.
+func _process_roll_move(delta: float) -> void:
+	_roll_timer = maxf(0.0, _roll_timer - delta)
+	_roll_progress = clampf(1.0 - _roll_timer / ROLL_TIME, 0.0, 1.0)
+	is_moving = true
+	is_running = false
+	velocity = roll_direction * ROLL_SPEED
+	move_and_slide()
+	global_position.y = 0.0
+	if _roll_timer <= 0.0:
+		is_rolling = false
+		is_moving = false
+		velocity = Vector3.ZERO
+
+
+func _cancel_roll() -> void:
+	is_rolling = false
+	_roll_timer = 0.0
+	_roll_progress = 0.0
 
 
 # --- Movimiento libre y apoyo en la pared ----------------------------------
@@ -448,6 +543,8 @@ func _step_length() -> float:
 
 ## Cuenta la distancia realmente recorrida (no la pedida: contra un muro no hay pasos).
 func _update_footsteps(delta: float) -> void:
+	if is_rolling:
+		return  # la rodada ya emite su propio ruido al empezar (no cuenta pasos)
 	var real := get_real_velocity()
 	var moved := Vector2(real.x, real.z).length() * delta
 	if moved < 0.0005:
@@ -489,7 +586,7 @@ func _update_visual(delta: float) -> void:
 	# La animación usa la velocidad real (tras chocar con paredes), no la pedida.
 	var real := get_real_velocity()
 	var speed := Vector2(real.x, real.z).length()
-	_visual.update_pose(delta, speed, is_crouching, pistol.aiming, is_prone)
+	_visual.update_pose(delta, speed, is_crouching, pistol.aiming, is_prone, is_rolling, _roll_progress)
 	# Apoyado en la pared, la cabeza mira hacia el lado de la esquina (derecha = +1).
 	var look_side := 0.0
 	if is_wall_pressing:
@@ -504,7 +601,9 @@ func _update_visual(delta: float) -> void:
 ## Agachado (0.55 m) o tumbado (0.25 m) queda por debajo de las cajas bajas (1 m).
 func get_target_point() -> Vector3:
 	var h := 1.3
-	if stance == Stance.CROUCH:
+	if is_rolling:
+		h = ROLL_TARGET_HEIGHT
+	elif stance == Stance.CROUCH:
 		h = 0.55
 	elif stance == Stance.PRONE:
 		h = 0.25
@@ -513,6 +612,12 @@ func get_target_point() -> Vector3:
 
 ## Multiplicador de lo rápido que te detectan (menor = más sigiloso).
 func get_visibility_factor() -> float:
+	if is_rolling:
+		# Rápido pero no invisible: más llamativo que agachado, menos que de pie.
+		var rf := ROLL_VISIBILITY
+		if game.is_in_shadow(global_position):
+			rf *= 0.35
+		return rf
 	var f := 1.0
 	match stance:
 		Stance.CROUCH:
@@ -529,9 +634,9 @@ func get_visibility_factor() -> float:
 	return f
 
 
-## Agachado o tumbado: perfil bajo (los guardias no te "notan" a su espalda).
+## Agachado, tumbado o rodando: perfil bajo (los guardias no te "notan" a su espalda).
 func is_low_profile() -> bool:
-	return stance != Stance.STAND
+	return is_rolling or stance != Stance.STAND
 
 
 func is_near_wall() -> bool:
