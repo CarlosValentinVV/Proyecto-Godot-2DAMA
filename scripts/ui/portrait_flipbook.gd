@@ -11,7 +11,7 @@ extends Control
 ##  10 neutro         11 neutro
 ##
 ## El estado se elige solo según la partida (alerta, evasión, daño, apuntado,
-## mensajes de radio, disparos/neutralizaciones, vida baja) y cada estado tiene su
+## mensajes de radio, disparos/neutralizaciones/rodadas, vida baja) y cada estado tiene su
 ## propia secuencia de fotogramas y tiempos. `say()` lo pone a "hablar" cuando el
 ## HUD muestra un mensaje; `preview_state` fuerza un estado para pruebas/capturas.
 
@@ -30,6 +30,7 @@ const WOUNDED_HEALTH := 35.0
 const HURT_TIME := 0.85
 const EFFORT_SHOT_TIME := 0.34
 const EFFORT_TAKEDOWN_TIME := 0.45
+const EFFORT_ROLL_TIME := 0.3
 
 # Secuencias [fotograma, segundos que permanece]. Se recorren en bucle.
 const SEQUENCES := {
@@ -97,6 +98,7 @@ var _prev_health := -1.0
 var _prev_shots := -1
 var _prev_kos := -1
 var _prev_phase := 0
+var _prev_rolling := false
 
 
 func _ready() -> void:
@@ -172,6 +174,12 @@ func _watch_game() -> void:
 		if phase == 1:
 			_flash = 1.0
 		_prev_phase = phase
+	# Rodada: gesto breve de esfuerzo al arrancar la voltereta (el probe de pruebas usa
+	# un diccionario sin esta clave, así que se compara con true en vez de convertir).
+	var rolling: bool = p.get("is_rolling") == true
+	if rolling and not _prev_rolling:
+		shout(EFFORT_ROLL_TIME)
+	_prev_rolling = rolling
 
 
 ## Estado que corresponde ahora mismo, de mayor a menor prioridad.
