@@ -1,6 +1,6 @@
 # AGENTS.md — Nota de traspaso para la siguiente IA
 
-Última actualización: 2026-12-24 (sesión 10: retrato flipbook 2D del agente en el HUD, bajo el radar).
+Última actualización: 2026-12-25 (sesión 12: menú principal con música, controles y vuelta con M).
 
 ## 1. Descripción general y objetivos
 **"Operación Sombra Silenciosa"** es un prototipo **original** de sigilo en 3D con cámara
@@ -27,19 +27,24 @@ ruido y distracciones. No usa nombres, personajes, música ni recursos de tercer
   (por eso se descartó el plan inicial con Three.js). Godot es gratuito, ligero, trae
   física, raycasts, `AStarGrid2D`, UI y audio integrados, y exporta a escritorio y web.
   GL Compatibility maximiza la compatibilidad con GPUs modestas y con la exportación web.
-- **Todo se construye por código** (sin escenas complejas), con un único asset externo:
-  la hoja del retrato del HUD `assets/ui/grulla_flipbook.jpg` (la aportó el usuario en la
-  sesión 10 y se importa como textura). Solo existe `scenes/main.tscn` con un nodo raíz.
+- **Todo se construye por código** (sin escenas complejas). Los assets externos, ambos
+  aportados por el usuario, son la hoja del retrato del HUD `assets/ui/grulla_flipbook.jpg`
+  (sesión 10, textura) y la música del menú `assets/audio/music/Menu.wav` (sesión 12,
+  `AudioStreamWAV` importado; suena en bucle solo en el menú). Hay dos escenas con un nodo
+  raíz: `scenes/menu.tscn` (escena principal, el menú) y `scenes/main.tscn` (la partida).
   Motivos: los `.tscn` escritos a mano son frágiles, los diffs de GDScript son legibles en
   Git y otra IA puede entender el juego leyendo scripts. Los sonidos se sintetizan en `sfx.gd`.
 
 ## 3. Estructura de carpetas
 ```
-project.godot                 Configuración (escena principal, 1280x720, Jolt, GL Compat.)
-scenes/main.tscn              Único nodo raíz -> scripts/main.gd
+project.godot                 Configuración (escena principal = menú, 1280x720, Jolt, GL Compat.)
+scenes/menu.tscn              Único nodo raíz (Control) -> scripts/ui/main_menu.gd; escena de inicio
+scenes/main.tscn              Único nodo raíz -> scripts/main.gd (la partida)
 scenes/model_gallery.tscn     Galería para revisar modelos -> scripts/tools/model_gallery.gd
 assets/ui/grulla_flipbook.jpg Hoja 4x3 del retrato del agente para el HUD (flipbook)
 assets/ui/grulla_flipbook.jpg.import  Import: 1152x864 con mipmaps (recorte 4x3 más ligero)
+assets/audio/music/Menu.wav   Música del menú (48 kHz estéreo, ~67 s); en bucle solo en el menú
+assets/audio/music/Menu.wav.import    Import WAV (QOA, sin bucle en el import: el bucle se activa por código)
 scripts/
   main.gd                     "game": crea todo, objetivos, victoria/derrota, rango, trazadoras
   level/level_data.gd         MAPA ASCII, guardias, cámaras, focos, grúa, cajas de munición y peligros <- editar aquí el nivel
@@ -57,7 +62,8 @@ scripts/
   systems/sfx.gd              Sonidos sintetizados (AudioStreamWAV generados)
   shaders/crt_filter.gdshader Shader de lienzo que lee SCREEN_TEXTURE y aplica el efecto CRT
   camera/game_camera.gd       Cámara: cenital (seguimiento + zoom), primera persona (con pistola en mano) y esquina de pared
-  ui/hud.gd                   HUD completo (radar, retrato, vida, objetivos, mensajes), pausa, pantalla final
+  ui/hud.gd                   HUD completo (radar, retrato, vida, objetivos, mensajes), pausa, pantalla final y vuelta al menú (M)
+  ui/main_menu.gd             Menú principal: música en bucle, fondo animado, botones, panel de controles, fundido a la partida y CRT
   ui/radar.gd                 Radar/minimapa (se bloquea durante alerta y evasión)
   ui/portrait_flipbook.gd     Retrato 2D del agente: recorta la hoja 4x3, flipbook por estados y marco animado
   models/model_kit.gd         Primitivas (caja, esfera, cápsula, cilindro, articulación) + caché de materiales
@@ -65,11 +71,48 @@ scripts/
   models/humanoid_model.gd    Humanoide articulado (AGENT/GUARD), animación procedural, IK de brazos (fusil y pistola)
   tools/model_gallery.gd      Escena de galería con cámara orbital
 tests/smoke_test.gd           Test headless (carga, alto horno, posturas, detección, pared, 1.ª persona, pistola, retrato flipbook)
+tests/menu_test.gd            Test headless del menú (música/bucle, botones, controles, inicio de partida y vuelta con M)
 tools/validate_map.py         Validador del mapa y de las cajas de munición (python tools/validate_map.py)
 ```
 
 ## 4. Estado actual
 **Terminado**
+- **Menú principal (sesión 12)** — `scripts/ui/main_menu.gd`, `scenes/menu.tscn`,
+  `assets/audio/music/Menu.wav` (+`.import`), `project.godot`, `scripts/ui/hud.gd`,
+  `scripts/systems/input_setup.gd`, `tests/menu_test.gd`:
+  - `project.godot` usa `run/main_scene="res://scenes/menu.tscn"`. El menú es un `Control`
+    a pantalla completa que lo construye todo en `_ready()`: fondo dibujado en `_draw()`
+    (degradado oscuro, resplandor naranja del metal fundido abajo a la derecha con pulso,
+    rejilla técnica que baja, 26 chispas ascendentes y banda de peligro inferior), columna
+    izquierda con antetítulo, "OPERACIÓN / SOMBRA SILENCIOSA", sinopsis y 3 botones:
+    **INICIAR MISIÓN**, **CONTROLES**, **SALIR**; y el filtro CRT (`CrtFilter`) por encima.
+  - **Música**: `AudioStreamPlayer` con `Menu.wav`, `volume_db = -6.0`, en bucle
+    (`AudioStreamWAV.LOOP_FORWARD`, `loop_begin = 0`, `loop_end = duración * mix_rate`) y
+    `finished` como respaldo. Se detiene al entrar en la partida y al salir.
+  - **Botones**: con foco por defecto en INICIAR MISIÓN, flechas/W-S en bucle (vecinos de
+    foco explícitos), Enter/Espacio activan, el ratón agarra el foco al pasar por encima;
+    estilo oscuro con borde naranja y naranja sólido con texto negro en hover/focus.
+    INICIAR MISIÓN bloquea los botones, funde a negro 0.35 s (y baja el volumen de la
+    música) y hace `change_scene_to_file("res://scenes/main.tscn")`. SALIR detiene la
+    música, espera 0.15 s (para que el servidor de audio suelte la reproducción; si no,
+    Godot avisa de instancias filtradas al cerrar) y llama a `quit()`.
+  - **CONTROLES** muestra/oculta a la derecha un panel con `Hud.CONTROLS_TEXT` (se reutiliza
+    la lista del HUD; `Esc` lo cierra). La ayuda sale de la pausa/final del HUD.
+  - **Vuelta al menú desde la partida**: acción `menu` (M) en `InputSetup.ACTIONS`; el HUD
+    la atiende en `_unhandled_input` (también en pausa o con la pantalla final, porque el
+    HUD es `PROCESS_MODE_ALWAYS`): quita la pausa, libera el ratón y cambia a
+    `res://scenes/menu.tscn`. El menú tiene `PROCESS_MODE_ALWAYS` y en `_process` limpia
+    cualquier pausa residual (p. ej. el temporizador de 0.6 s de `_end_game`).
+  - Textos actualizados en el HUD: `CONTROLS_TEXT` ("M — menú principal"), la pausa
+    ("Esc / P — continuar · R — reiniciar · M — menú principal") y el final de partida
+    ("R — reintentar · M — menú principal").
+  - Probado con `tests/menu_test.gd` (24 comprobaciones OK, sin fugas al salir), con el
+    test de humo y con capturas reales 1280x720 del menú y del panel de controles. Queda
+    por probar en partida real: el volumen de la música (-6 dB), el fundido con audio real
+    y el aspecto en otras resoluciones.
+  - Nota de ramas: la rodada (sesión 11) vive en `feature/dash-rodada` con PR abierto
+    sobre `main`; al fusionarla puede haber conflictos con este menú en `AGENTS.md`,
+    `README.md`, `scripts/ui/hud.gd` (textos de controles/pausa) y `tests/smoke_test.gd`.
 - **Retrato flipbook del HUD (sesión 10)** — `scripts/ui/portrait_flipbook.gd` + `assets/ui/grulla_flipbook.jpg`:
   - Hoja aportada por el usuario, 4 columnas x 3 filas = 12 fotogramas (2304x1728 de origen,
     paso 576 px). Cada fotograma útil mide 538x538 y empieza en (18, 18) de su celda: así se
@@ -258,8 +301,16 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
 - Sesión 10: el retrato sí se ejecutó (test de humo + capturas a 1280x720 con el binario de
   siempre). Lo que no se ha probado es renderizar la hoja en web/móvil ni con otra relación
   de aspecto; el panel está anclado arriba a la izquierda con offsets fijos, igual que el radar.
+- Sesión 12: el menú se probó con `tests/menu_test.gd` (headless, sin fugas al salir), el
+  test de humo y capturas reales 1280x720 del menú y del panel de controles. Queda por
+  comprobar en partida real: el volumen de la música (`volume_db = -6.0` en `main_menu.gd`),
+  que el fundido de 0.35 s y el cierre con audio real suenen limpios, y el aspecto en otras
+  relaciones de aspecto (el menú usa márgenes fijos de 72 px y una columna de 540 px).
 
 **Pendiente / ideas**
+- Menú: opciones de volumen y pantalla completa, récords/mejores tiempos y música de fondo
+  durante la partida (de momento solo suena la del menú). Se pueden añadir más botones o
+  estados al fondo dibujado en `main_menu.gd` (`_draw`).
 - Retrato: si se quiere más expresividad, añadir estados nuevos (p. ej. oculto agachado,
   primera persona, victoria/derrota) o fotogramas a la hoja y a `SEQUENCES`; también se
   puede ocultar o atenuar en primera persona si molesta junto al punto de mira.
@@ -334,6 +385,12 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
   `player.gd`, `pistol.gd` ni `main.gd` emitan señales nuevas. El HUD solo llama a
   `portrait.say()` al mostrar mensajes. Los estados puntuales son temporizadores (no
   fotogramas sueltos), así el gesto se completa aunque el jugador cambie de postura.
+- **Menú como escena aparte y partida recargable**: la escena principal es el menú;
+  INICIAR MISIÓN y la tecla M (desde el HUD) usan `change_scene_to_file` entre
+  `scenes/menu.tscn` y `scenes/main.tscn`. El menú reutiliza `Hud.CONTROLS_TEXT` y el
+  `CrtFilter` para no duplicar ayuda y estilo, y detiene la música antes de cambiar de
+  escena o cerrar para no dejar reproducciones colgadas. La música se activa en bucle por
+  código (el `.import` del WAV se deja tal cual lo genera Godot).
 
 ## 6. Cómo ejecutar, compilar y probar
 - **Godot en este equipo (sesión 8)**: el ejecutable real está dentro de la carpeta
@@ -343,19 +400,24 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
 - **Editor**: abrir Godot 4.7, *Importar* `project.godot`, pulsar F5 (o ▶).
 - **Línea de comandos** (desde la raíz del proyecto):
   ```
-  godot --path .                                   # jugar
+  godot --path .                                   # jugar (empieza en el menú principal)
+  godot --path . res://scenes/main.tscn            # ir directo a la partida, sin menú
   godot --headless --path . --import               # reimportar/crear caché .godot
   godot --headless --path . --fixed-fps 60 -s res://tests/smoke_test.gd   # test de humo
+  godot --headless --path . -s res://tests/menu_test.gd                   # test del menú y del ciclo menú -> partida -> menú
   godot --path . res://scenes/model_gallery.tscn   # galería de modelos (flechas giran, rueda zoom)
   ```
-  El test imprime `OK`/`FAIL` por comprobación y sale con código 0/1.
+  El test imprime `OK`/`FAIL` por comprobación y sale con código 0/1. `menu_test.gd` usa
+  tiempos reales para el fundido y el audio: no le pases `--fixed-fps`.
 - **Validar el mapa** tras editarlo: `python tools/validate_map.py` (sale con código 1 si
   hay errores). Si se cambian posiciones, revisar también las coordenadas fijas de
   `tests/smoke_test.gd` (guardias usados, esquina de prueba, muro de la prueba de pared).
 - Controles: WASD/flechas, Shift correr, C/Ctrl agacharse, Z tumbarse, V primera persona,
   empujar contra un muro para apoyarse, Q golpear pared,
   E/Espacio neutralizar, clic derecho/F apuntar, clic izquierdo (o Espacio apuntando)
-  disparar, X cambiar munición, rueda zoom, Esc/P pausa, R reiniciar, H ayuda.
+  disparar, X cambiar munición, rueda zoom, Esc/P pausa, R reiniciar, M volver al menú
+  principal, H ayuda. En el menú: W/S/flechas o ratón para elegir, Enter/Espacio para
+  confirmar, Esc cierra el panel de controles.
   Las acciones de ratón se registran en `InputSetup.MOUSE_ACTIONS`.
 
 ## 7. Problemas conocidos y próximos pasos
@@ -398,6 +460,10 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
     encajan con la pistola (`PISTOL_AIM_POS` y los polos en `_apply_pistol_pose`).
 18. Apoyo en pared: si aún cuesta activarlo, bajar `WALL_PRESS_TIME` o subir
     `WALL_CONTACT_GAP`; si se activa sin querer al rozar muros, subir `WALL_PUSH_MIN`.
+19. Menú: ajustar el volumen de la música (`volume_db = -6.0` en `main_menu.gd`) tras oírlo
+    en partida real; probar el fundido de 0.35 s y el cierre (espera 0.15 s para que el
+    servidor de audio suelte la reproducción) con altavoces. Con `--fixed-fps` el audio y
+    el fundido no son fiables en los tests.
 
 ## 8. Flujo de trabajo con Git y GitHub (OBLIGATORIO para todo agente)
 Remoto `origin`: `https://github.com/CarlosValentinVV/Proyecto-Godot-2DAMA.git` (rama principal `main`).
