@@ -19,6 +19,13 @@ la lista de controles) y **Salir**. Se maneja con ratón o con W/S y Enter; Esc 
 ayuda. Dentro de la partida, **M** vuelve al menú principal (también desde la pausa o
 la pantalla final).
 
+## Música de alerta
+Cuando los guardias o las cámaras te descubren, empieza a sonar `assets/audio/music/Danger.wav`
+en bucle con un fundido breve. Si logras romper la línea de visión y la fase pasa a
+**evasión**, la música se desvanece hasta detenerse; si te vuelven a descubrir durante la
+evasión, arranca de nuevo. Al terminar la misión o empezar el descenso del montacargas se
+apaga del todo.
+
 ## Ejecutar
 1. Instala Godot 4.7 (versión estándar, no .NET).
 2. Abre Godot → *Importar* → selecciona `project.godot` → pulsa **F5**.
@@ -27,6 +34,9 @@ la pantalla final).
 Test automático: `godot --headless --path . --fixed-fps 60 -s res://tests/smoke_test.gd`
 
 Test del menú: `godot --headless --path . -s res://tests/menu_test.gd`
+
+Test de la música de alerta (sin `--fixed-fps`, usa tiempos reales y audio):
+`godot --headless --path . -s res://tests/alert_music_test.gd`
 
 Validar el mapa tras editarlo: `python tools/validate_map.py`
 
