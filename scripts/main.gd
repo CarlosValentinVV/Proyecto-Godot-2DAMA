@@ -7,6 +7,7 @@ const LevelBuilder = preload("res://scripts/level/level_builder.gd")
 const GameCamera = preload("res://scripts/camera/game_camera.gd")
 const Player = preload("res://scripts/player/player.gd")
 const AlertManager = preload("res://scripts/systems/alert_manager.gd")
+const AlertMusic = preload("res://scripts/systems/alert_music.gd")
 const Sfx = preload("res://scripts/systems/sfx.gd")
 const Guard = preload("res://scripts/enemies/guard.gd")
 const SecurityCamera = preload("res://scripts/enemies/security_camera.gd")
@@ -25,6 +26,7 @@ var level
 var camera
 var player
 var alert
+var alert_music
 var sfx
 var hud
 var hazards
@@ -61,6 +63,11 @@ func _ready() -> void:
 	alert.name = "AlertManager"
 	alert.game = self
 	add_child(alert)
+
+	alert_music = AlertMusic.new()
+	alert_music.name = "AlertMusic"
+	add_child(alert_music)
+	alert_music.setup(self)
 
 	crt = CrtFilter.new()
 	crt.name = "CrtFilter"
@@ -185,6 +192,7 @@ func _update_elevator(pp: Vector3) -> void:
 ## La plataforma desciende con el agente encima y termina la misión.
 func _leave_by_elevator() -> void:
 	_elevator_leaving = true
+	alert_music.silence()
 	player.input_enabled = false
 	camera.set_first_person(false)
 	sfx.play("crane")
@@ -294,6 +302,7 @@ func _end_game(success: bool) -> void:
 	if game_over:
 		return
 	game_over = true
+	alert_music.silence()
 	player.input_enabled = false
 	camera.set_first_person(false)
 	sfx.play("clear" if success else "fail")

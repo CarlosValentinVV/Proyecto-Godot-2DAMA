@@ -1,6 +1,6 @@
 # AGENTS.md — Nota de traspaso para la siguiente IA
 
-Última actualización: 2026-12-25 (sesiones 11 y 12: rodada / dash con Espacio en movimiento y menú principal con música, controles y vuelta con M).
+Última actualización: 2026-12-25 (sesión 14: música de alerta `Danger.wav`; se conserva lo de las sesiones 11 y 12: rodada / dash con Espacio en movimiento y menú principal con música, controles y vuelta con M).
 
 ## 1. Descripción general y objetivos
 **"Operación Sombra Silenciosa"** es un prototipo **original** de sigilo en 3D con cámara
@@ -27,10 +27,11 @@ ruido y distracciones. No usa nombres, personajes, música ni recursos de tercer
   (por eso se descartó el plan inicial con Three.js). Godot es gratuito, ligero, trae
   física, raycasts, `AStarGrid2D`, UI y audio integrados, y exporta a escritorio y web.
   GL Compatibility maximiza la compatibilidad con GPUs modestas y con la exportación web.
-- **Todo se construye por código** (sin escenas complejas). Los assets externos, ambos
+- **Todo se construye por código** (sin escenas complejas). Los assets externos, todos
   aportados por el usuario, son la hoja del retrato del HUD `assets/ui/grulla_flipbook.jpg`
-  (sesión 10, textura) y la música del menú `assets/audio/music/Menu.wav` (sesión 12,
-  `AudioStreamWAV` importado; suena en bucle solo en el menú). Hay dos escenas con un nodo
+  (sesión 10, textura), la música del menú `assets/audio/music/Menu.wav` (sesión 12) y la
+  música de alerta `assets/audio/music/Danger.wav` (sesión 14), ambas `AudioStreamWAV`
+  importados y en bucle por código. Hay dos escenas con un nodo
   raíz: `scenes/menu.tscn` (escena principal, el menú) y `scenes/main.tscn` (la partida).
   Motivos: los `.tscn` escritos a mano son frágiles, los diffs de GDScript son legibles en
   Git y otra IA puede entender el juego leyendo scripts. Los sonidos se sintetizan en `sfx.gd`.
@@ -45,6 +46,8 @@ assets/ui/grulla_flipbook.jpg Hoja 4x3 del retrato del agente para el HUD (flipb
 assets/ui/grulla_flipbook.jpg.import  Import: 1152x864 con mipmaps (recorte 4x3 más ligero)
 assets/audio/music/Menu.wav   Música del menú (48 kHz estéreo, ~67 s); en bucle solo en el menú
 assets/audio/music/Menu.wav.import    Import WAV (QOA, sin bucle en el import: el bucle se activa por código)
+assets/audio/music/Danger.wav Música de alerta (48 kHz estéreo, ~3:22); en bucle solo mientras hay ALERTA
+assets/audio/music/Danger.wav.import  Import WAV (QOA, sin bucle en el import: el bucle se activa por código)
 scripts/
   main.gd                     "game": crea todo, objetivos, victoria/derrota, rango, trazadoras
   level/level_data.gd         MAPA ASCII, guardias, cámaras, focos, grúa, cajas de munición y peligros <- editar aquí el nivel
@@ -56,6 +59,7 @@ scripts/
   enemies/vision_cone.gd      Cono de visión en el suelo recortado por muros (lo usa el radar)
   enemies/security_camera.gd  Cámara de barrido que da la alarma
   systems/alert_manager.gd    Fases globales NORMAL/ALERTA/EVASIÓN + propagación de ruido
+  systems/alert_music.gd      Música de alerta Danger.wav: arranque en ALERTA, fundidos y silence()
   systems/crt_filter.gd       Filtro de post-proceso CRT a pantalla completa (oscurece, viñetea,
                               líneas de escaneo, aberración cromática, ruido y parpadeo)
   systems/input_setup.gd      Mapa de controles registrado por código
@@ -72,11 +76,36 @@ scripts/
   tools/model_gallery.gd      Escena de galería con cámara orbital
 tests/smoke_test.gd           Test headless (carga, alto horno, posturas, detección, pared, 1.ª persona, pistola, rodada, retrato flipbook)
 tests/menu_test.gd            Test headless del menú (música/bucle, botones, controles, inicio de partida y vuelta con M)
+tests/alert_music_test.gd     Test headless de la música de alerta (en bucle, fundidos, re-alerta, silence()); sin --fixed-fps
 tools/validate_map.py         Validador del mapa y de las cajas de munición (python tools/validate_map.py)
 ```
 
 ## 4. Estado actual
 **Terminado**
+- **Música de alerta (sesión 14)** — `scripts/systems/alert_music.gd`,
+  `assets/audio/music/Danger.wav` (+`.import`), `scripts/main.gd`, `tests/alert_music_test.gd`:
+  - `AlertMusic` (nodo hijo de `main.gd`, variable `game.alert_music`) crea un
+    `AudioStreamPlayer` con `Danger.wav` (48 kHz estéreo, ~3:22, importado en QOA como
+    `Menu.wav`). Fuerza `LOOP_FORWARD` con `loop_end = duración * mix_rate` porque la
+    pista es más larga que una alerta típica; `finished` es respaldo por si el formato
+    importado no respetara el bucle.
+  - Se conecta a `alert.phase_changed`: en `Phase.ALERT` llama a `start()` (si ya sonaba
+    lo reinicia), en `EVASION` y `NORMAL` a `stop()` con un fundido de salida de 0.6 s
+    y parada total. El fundido de entrada dura 0.25 s hasta `VOLUME_DB = -5.0`
+    (silencio `-40.0`). Si te vuelven a descubrir durante la evasión, arranca de nuevo.
+  - `silence()` (usado en `_end_game` y al iniciar el descenso del montacargas
+    `_leave_by_elevator`) detiene la música sin fundido y pone `enabled = false` para que
+    no vuelva a sonar con otra alerta en esa partida. `_exit_tree()` mata el tween y
+    suelta el stream del reproductor al volver al menú (M) o cerrar, evitando avisos de
+    audio filtrado. No hay música de fondo continua en la partida: solo suena Danger en
+    alerta; el menú sigue usando `Menu.wav` en su propia escena.
+  - Probado con `tests/alert_music_test.gd` (16 comprobaciones OK: carga y bucle,
+    silencio en NORMAL, arranque en ALERTA, fundido de entrada, volumen final, fundido y
+    parada en EVASIÓN, rearranque al volver a ALERTA, `silence()` y bloqueo posterior),
+    con `tests/smoke_test.gd`, `tests/menu_test.gd` y `python tools/validate_map.py`.
+  - Pendiente de oír en partida real: volumen (`VOLUME_DB = -5.0`), tiempos de fundido
+    (0.25 s / 0.6 s) y si el reinicio desde el principio en cada alerta resulta
+    adecuado o convendría reanudar donde se quedó.
 - **Rodada / dash (sesión 11)** — `scripts/player/player.gd`, `input_setup.gd`, `humanoid_model.gd`, `pistol.gd`, `guard.gd`, `sfx.gd`, `hud.gd`, `portrait_flipbook.gd`:
   - **Espacio mientras te mueves** (de pie o agachado, con dirección de movimiento) inicia
     una voltereta hacia delante: `ROLL_SPEED` 9 m/s durante `ROLL_TIME` 0.5 s (≈4.5 m, la
@@ -353,6 +382,11 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
   y `scripts/ui/hud.gd`; el auto-merge combinó `README.md`, `scripts/systems/input_setup.gd`
   y `tests/smoke_test.gd`. Verificado en `main` con el test de humo, `tests/menu_test.gd`
   y `validate_map.py` tras la fusión.
+- Sesión 14: música de alerta `Danger.wav` integrada y probada con
+  `tests/alert_music_test.gd` (16 comprobaciones OK), test de humo, test del menú y
+  `validate_map.py`. Queda por comprobar con altavoces en partida real: volumen y fundidos
+  de `Danger.wav`, y que al volver al menú con M durante una alerta la música se corte
+  limpiamente (el `_exit_tree` suelta el stream).
 
 **Pendiente / ideas**
 - Rodada: afinar `ROLL_SPEED`, `ROLL_TIME`, `ROLL_COOLDOWN`, `ROLL_NOISE_RADIUS`,
@@ -361,8 +395,12 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
   `takedown`) y la ayuda del HUD. La colisión sigue siendo la cápsula de pie durante la
   voltereta (solo cambia la pose visual): se puede pasar por huecos de 1 celda como de pie.
 - Menú: opciones de volumen y pantalla completa, récords/mejores tiempos y música de fondo
-  durante la partida (de momento solo suena la del menú). Se pueden añadir más botones o
-  estados al fondo dibujado en `main_menu.gd` (`_draw`).
+  continua durante la partida (de momento solo suena `Menu.wav` en el menú y `Danger.wav`
+  durante la ALERTA; NORMAL/EVASIÓN están en silencio musical). Se pueden añadir más
+  botones o estados al fondo dibujado en `main_menu.gd` (`_draw`).
+- Música de alerta: afinar `VOLUME_DB` (-5.0) y los fundidos, y decidir si al repetir una
+  alerta conviene reanudar `Danger.wav` en vez de reiniciarlo desde el principio
+  (`AlertMusic.start()` reinicia `player.stop()` + `play()`).
 - Retrato: si se quiere más expresividad, añadir estados nuevos (p. ej. oculto agachado,
   primera persona, victoria/derrota) o fotogramas a la hoja y a `SEQUENCES`; también se
   puede ocultar o atenuar en primera persona si molesta junto al punto de mira.
@@ -450,6 +488,13 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
   `CrtFilter` para no duplicar ayuda y estilo, y detiene la música antes de cambiar de
   escena o cerrar para no dejar reproducciones colgadas. La música se activa en bucle por
   código (el `.import` del WAV se deja tal cual lo genera Godot).
+- **Música de alerta ligada a la fase global**: `AlertMusic` vive en la partida (no en el
+  menú) y se limita a escuchar `alert.phase_changed`; sólo suena en ALERTA para que la
+  tensión acompañe la persecución y desaparezca en cuanto los guardias te pierden
+  (EVASIÓN/NORMAL). Los fundidos suavizan la entrada/salida; `silence()` la desactiva
+  para siempre en esa partida cuando acaba la misión o arranca el montacargas, para que
+  una alerta tardía no pise la pantalla final. El bucle se activa por código sobre el
+  `AudioStreamWAV` importado (el `.wav.import` no lleva bucle), igual que en el menú.
 
 ## 6. Cómo ejecutar, compilar y probar
 - **Godot en este equipo (sesión 8)**: el ejecutable real está dentro de la carpeta
@@ -464,10 +509,12 @@ tools/validate_map.py         Validador del mapa y de las cajas de munición (py
   godot --headless --path . --import               # reimportar/crear caché .godot
   godot --headless --path . --fixed-fps 60 -s res://tests/smoke_test.gd   # test de humo
   godot --headless --path . -s res://tests/menu_test.gd                   # test del menú y del ciclo menú -> partida -> menú
+  godot --headless --path . -s res://tests/alert_music_test.gd            # test de la música de alerta (tiempos reales y audio)
   godot --path . res://scenes/model_gallery.tscn   # galería de modelos (flechas giran, rueda zoom)
   ```
-  El test imprime `OK`/`FAIL` por comprobación y sale con código 0/1. `menu_test.gd` usa
-  tiempos reales para el fundido y el audio: no le pases `--fixed-fps`.
+  El test imprime `OK`/`FAIL` por comprobación y sale con código 0/1. `menu_test.gd` y
+  `alert_music_test.gd` usan tiempos reales para los fundidos y el audio: no les pases
+  `--fixed-fps`.
 - **Validar el mapa** tras editarlo: `python tools/validate_map.py` (sale con código 1 si
   hay errores). Si se cambian posiciones, revisar también las coordenadas fijas de
   `tests/smoke_test.gd` (guardias usados, esquina de prueba, muro de la prueba de pared).
